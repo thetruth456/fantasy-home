@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Rebuild the site's data files (*-report.js) from Sleeper, Fieldwork props and FantasyPros ranks.
 
-Run by .github/workflows/update.yml every hour. The schedule gate below decides
+Run by .github/workflows/update.yml. The schedule gate below decides
 whether that run rewrites the weekly reports. The same clock, with its own
-once-per-date check, is reported to the workflow as GITHUB_OUTPUT keys
+staleness check, is reported to the workflow as GITHUB_OUTPUT keys
 `reports` and `rankings` so the workflow can regenerate power rankings and luck.
+
+Outside the Saturday-Sunday game window, a file set refreshes when its newest
+commit is missing, older than about 20 hours, or not on today's Pacific date.
+The hour of the run is not part of that decision.
 
 Environment:
   FORCE=true       skip the time gate and always write (the "Refresh everything" button sets this)
@@ -48,32 +52,64 @@ GROUPS = ("STARTERS", "BENCH", "WAIVER", "DEFENSE", "KICKERS", "KEEPERS")
 
 
 # ------------------------------------------------------------------ schedule gate
+# About 20 hours: long enough that a second cron the same PT date does not
+# rebuild immediately, short enough that a run which landed before dawn does
+# not leave the site stale until the next morning.
+STALE_AFTER = dt.timedelta(hours=20)
+
+
 def in_hourly_window(now_pt):
     """Saturday 1:00 PM PT through Sunday 10:59 AM PT (the 10:00 PT run is the last one; cron may start it a bit late)."""
     wd, h = now_pt.weekday(), now_pt.hour
     return (wd == 5 and h >= 13) or (wd == 6 and h <= 10)
 
 
-def should_run(now_pt, force, committed_today=False):
+def _as_pt(when):
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=dt.timezone.utc)
+    return when.astimezone(PT)
+
+
+def should_run(now_pt, force, last_commit=None):
     """Whether this invocation should write.
 
     Saturday 1:00 PM PT through Sunday 10:59 AM PT stays hourly. Outside that
-    window, any run at or after 9:00 AM PT counts, so a drifted cron that misses
-    the 9:00 hour still refreshes. A weekday writes at most once: if a commit
-    already touched these files on today's Pacific date, skip. Saturday morning
-    and Sunday afternoon sit outside the hourly window, so they use that same
-    once-per-date check and do not become a second hourly window. FORCE skips
-    both checks. committed_today is ignored inside the hourly window.
+    window, refresh when the newest commit touching this file set is missing,
+    older than about 20 hours, or not on today's Pacific date. The hour of the
+    run is not a gate. GitHub's cron often lands around 3 AM PT; the old rule
+    that waited for the first run at or after 9 AM never fired on those days,
+    so weekday reports stayed stale.
+
+    Saturday morning and Sunday afternoon stay outside the hourly window, so
+    they use this same staleness check and do not become a second hourly
+    window. FORCE skips both checks. last_commit is ignored inside the hourly
+    window.
+
+    Previous daily gate, kept here so it can be reverted without archaeology.
+    Restore the hour check and pass committed_today from committed_on()
+    instead of last_commit:
+
+        if now_pt.hour < 9:
+            return False, "outside the window and before 9 AM PT"
+        if committed_today:
+            return False, "already committed for this PT date"
+        return True, "daily run at or after 9 AM PT"
     """
     if force:
         return True, "forced"
     if in_hourly_window(now_pt):
         return True, "inside the Sat 1 PM - Sun 10 AM PT hourly window"
-    if now_pt.hour < 9:
-        return False, "outside the window and before 9 AM PT"
-    if committed_today:
-        return False, "already committed for this PT date"
-    return True, "daily run at or after 9 AM PT"
+    when = _as_pt(last_commit)
+    if when is None:
+        return True, "no commit on this file set yet"
+    now_local = now_pt.astimezone(PT)
+    if when.date() != now_local.date():
+        return True, "last commit is not on this PT date"
+    if now_local - when >= STALE_AFTER:
+        return True, "last commit is older than 20 hours"
+    return False, "already refreshed on this PT date within 20 hours"
 
 
 REPORT_FILES = (
@@ -90,27 +126,27 @@ RANK_FILES = (
 )
 
 
-def committed_on(now_pt, paths, root=None):
-    """True when a commit touching one of paths has a committer time on now_pt's Pacific date.
+def _commit_times(paths, root=None):
+    """Committer times of commits touching paths, newest first.
 
-    A git failure does not skip the run: missing history should refresh, not stay stale.
+    None when git cannot be read. An empty list means those paths have no
+    commits. Either result is "not already done": missing history should
+    refresh, not stay stale.
     """
     root = root or ROOT
-    day = now_pt.astimezone(PT)
-    start = day.replace(hour=0, minute=0, second=0, microsecond=0)
-    end = start + dt.timedelta(days=1)
     try:
         proc = subprocess.run(
             ["git", "-C", root, "log", "--pretty=format:%cI", "--", *list(paths)],
             capture_output=True, text=True, timeout=30, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        log("WARNING: could not read commit dates (%s); not treating today as already done" % e)
-        return False
+        log("WARNING: could not read commit dates (%s); treating the file set as due" % e)
+        return None
     if proc.returncode != 0:
         err = (proc.stderr or "").strip().splitlines()
-        log("WARNING: git log failed (%s); not treating today as already done" % (err[0] if err else proc.returncode))
-        return False
+        log("WARNING: git log failed (%s); treating the file set as due" % (err[0] if err else proc.returncode))
+        return None
+    times = []
     for line in proc.stdout.splitlines():
         line = line.strip()
         if not line:
@@ -121,6 +157,33 @@ def committed_on(now_pt, paths, root=None):
             continue
         if when.tzinfo is None:
             when = when.replace(tzinfo=dt.timezone.utc)
+        times.append(when)
+    return times
+
+
+def latest_commit(paths, root=None):
+    """Committer time of the newest commit touching paths, or None if there is none."""
+    times = _commit_times(paths, root=root)
+    if not times:
+        return None
+    return times[0]
+
+
+def committed_on(now_pt, paths, root=None):
+    """True when a commit touching one of paths has a committer time on now_pt's Pacific date.
+
+    The daily gate uses latest_commit (age and date of the newest commit), not
+    this boolean. This stays so the Pacific-date boundary of the git log can
+    still be tested, including a revert to the old once-per-date check.
+    A git failure does not skip the run: missing history should refresh, not stay stale.
+    """
+    times = _commit_times(paths, root=root)
+    if not times:
+        return False
+    day = now_pt.astimezone(PT)
+    start = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + dt.timedelta(days=1)
+    for when in times:
         local = when.astimezone(PT)
         if start <= local < end:
             return True
@@ -189,10 +252,10 @@ def main():
         if now.tzinfo is None:
             now = now.replace(tzinfo=dt.timezone.utc)
     now_pt = now.astimezone(PT)
-    reports_today = committed_on(now_pt, REPORT_FILES)
-    rankings_today = committed_on(now_pt, RANK_FILES)
-    reports_ok, why = should_run(now_pt, force, reports_today)
-    rankings_ok, why_rank = should_run(now_pt, force, rankings_today)
+    reports_last = latest_commit(REPORT_FILES)
+    rankings_last = latest_commit(RANK_FILES)
+    reports_ok, why = should_run(now_pt, force, reports_last)
+    rankings_ok, why_rank = should_run(now_pt, force, rankings_last)
     emit_output("reports", reports_ok)
     emit_output("rankings", rankings_ok)
     log("Now %s UTC = %s PT (%s)." % (

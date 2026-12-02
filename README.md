@@ -23,10 +23,10 @@ The pages hold no week-specific text: `report-core.js` fills the title, as-of li
 
 ### Schedule and gate
 
-The workflow cron is `17 * * * *` (every hour, at minute 17 UTC) plus manual `workflow_dispatch`. `tools/update.py` converts the time to `America/Los_Angeles` and decides:
+The workflow cron is `17 * * * *` (every hour, at minute 17 UTC), plus two fallbacks GitHub can still fire when it drops the hourly event (`47 14 * * *` and `47 20 * * *`, about 6:47 AM and 12:47 PM PT in winter), plus manual `workflow_dispatch`. `tools/update.py` converts the time to `America/Los_Angeles` and decides:
 
 * Saturday 1:00 PM PT through Sunday 10:59 AM PT: run (hourly). Reports and power/luck both run.
-* Any other time at or after 9:00 AM PT: run, but at most once per Pacific date. A weekday therefore refreshes on the first cron tick that lands at or after 9 AM, even when GitHub misses the 9:00 hour. The once-per-date check looks for a commit that already touched that set of files (the four `*-report.js` files, or the eight power/luck files) on today's Pacific date. Saturday morning and Sunday afternoon use the same once-per-date check, so they do not turn into a second hourly window. Before 9:00 AM PT, outside the weekend window, the run exits without writing.
+* Any other hour: refresh a file set when the newest commit that touched it (the four `*-report.js` files, or the eight power/luck files, checked separately) is missing, older than about 20 hours, or not on today's Pacific date. A weekday therefore refreshes on the first cron tick of that Pacific date, including a run around 3 AM PT. A same-day commit newer than about 20 hours skips, so Saturday morning and Sunday afternoon do not turn into a second hourly window. The hour of the run is not part of the decision.
 * `FORCE=true` (the workflow's `force` input, which the site button sets) skips the gate.
 
 Power rankings and luck (`tools/podcast.py --league all`, then `tools/power.py --league all`) run in this same workflow when their own gate says yes. The job timeout is 40 minutes. The Refresh button on those tabs still dispatches `.github/workflows/rankings.yml` on its own.

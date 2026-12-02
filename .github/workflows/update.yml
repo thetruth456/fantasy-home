@@ -1,18 +1,29 @@
 name: Update fantasy data
 
-# Runs every hour; tools/update.py decides whether this hour is worth a refresh:
+# tools/update.py decides whether a run is worth a refresh:
 #   Saturday 1:00 PM PT through Sunday 10:59 AM PT -> every hour (reports and power/luck)
-#   any other run at or after 9:00 AM PT           -> once per Pacific date
-#   before 9:00 AM PT, outside that window         -> do nothing
-# The once-per-date check is separate for weekly reports and for power/luck, so a
-# report commit already on today's PT date does not block a missing rankings refresh.
-# GitHub's cron often misses the 9:00 hour; the first run at or after 9 AM PT still counts.
+#   any other run                                  -> refresh a file set when its newest
+#                                                     commit is missing, older than ~20 hours,
+#                                                     or not on today's Pacific date
+# The check is separate for weekly reports and for power/luck, so a report commit
+# already on today's PT date does not block a missing rankings refresh.
+# The hour of the run is not a gate. GitHub's cron often lands around 3 AM PT, and
+# the old "first run at or after 9 AM PT" rule never fired on those weekdays.
+# Previous daily gate, for an easy revert: any other run at or after 9:00 AM PT
+# refreshed once per Pacific date, and a run before 9:00 AM PT outside the
+# weekend window did nothing (see the comment in tools/update.py should_run).
 # The gate uses America/Los_Angeles, so the DST change needs no edit here.
 # "Run workflow" (or the site's Refresh everything button) sets force=true and skips the gate.
 on:
   schedule:
     # off-peak minute: GitHub often drops or delays top-of-the-hour schedules
     - cron: "17 * * * *"
+    # Extra chances when that hourly event is dropped. Different minute, so they
+    # are separate schedule events. UTC times: 14:47 is 6:47 AM PT in winter
+    # (PST, UTC-8) and 7:47 AM PT in summer (PDT); 20:47 is 12:47 PM PT in winter
+    # and 1:47 PM PT in summer. The gate, not the clock, decides whether to write.
+    - cron: "47 14 * * *"
+    - cron: "47 20 * * *"
   workflow_dispatch:
     inputs:
       force:

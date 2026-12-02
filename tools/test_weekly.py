@@ -978,35 +978,67 @@ def _pt(y, m, d, h, mi=0):
 
 
 class ScheduleGate(unittest.TestCase):
-    def test_weekday_runs_any_time_after_9_until_a_commit_exists(self):
-        early, nine, afternoon = _pt(2026, 11, 20, 8, 59), _pt(2026, 11, 20, 9, 0), _pt(2026, 11, 20, 15, 17)
+    def test_weekday_refreshes_at_any_hour_until_a_fresh_same_day_commit(self):
+        # Friday. The old gate refused anything before 9 AM PT; a 3 AM cron never refreshed.
+        early = _pt(2026, 11, 20, 3, 17)
+        nine = _pt(2026, 11, 20, 9, 0)
+        afternoon = _pt(2026, 11, 20, 15, 17)
         self.assertEqual(early.weekday(), 4)
-        self.assertFalse(update.should_run(early, False, False)[0])
-        ok, why = update.should_run(nine, False, False)
-        self.assertTrue(ok)
-        self.assertEqual(why, "daily run at or after 9 AM PT")
-        self.assertTrue(update.should_run(afternoon, False, False)[0])
-        self.assertFalse(update.should_run(nine, False, True)[0])
-        self.assertFalse(update.should_run(afternoon, False, True)[0])
-        self.assertEqual(update.should_run(afternoon, False, True)[1], "already committed for this PT date")
-        self.assertTrue(update.should_run(early, True, True)[0])
-        self.assertTrue(update.should_run(afternoon, True, True)[0])
+        yesterday = _pt(2026, 11, 19, 3, 17)
+        for now in (early, nine, afternoon):
+            ok, why = update.should_run(now, False, yesterday)
+            self.assertTrue(ok)
+            self.assertEqual(why, "last commit is not on this PT date")
+            ok, why = update.should_run(now, False, None)
+            self.assertTrue(ok)
+            self.assertEqual(why, "no commit on this file set yet")
+        fresh = early - dt.timedelta(hours=1)
+        self.assertFalse(update.should_run(early, False, fresh)[0])
+        self.assertFalse(update.should_run(nine, False, nine - dt.timedelta(hours=1))[0])
+        ok, why = update.should_run(afternoon, False, afternoon - dt.timedelta(hours=1))
+        self.assertFalse(ok)
+        self.assertEqual(why, "already refreshed on this PT date within 20 hours")
+        self.assertEqual(update.should_run(early, True, fresh)[1], "forced")
+        self.assertTrue(update.should_run(afternoon, True, fresh)[0])
 
-    def test_weekend_window_stays_hourly_and_outside_it_is_once_per_date(self):
-        self.assertFalse(update.should_run(_pt(2026, 11, 21, 8, 0), False, False)[0])
-        self.assertTrue(update.should_run(_pt(2026, 11, 21, 9, 0), False, False)[0])
-        self.assertFalse(update.should_run(_pt(2026, 11, 21, 12, 59), False, True)[0])
-        ok, why = update.should_run(_pt(2026, 11, 21, 13, 0), False, True)
+    def test_same_day_commit_older_than_20_hours_refreshes_again(self):
+        late = _pt(2026, 11, 20, 23, 30)
+        just_under = late - dt.timedelta(hours=19, minutes=59)
+        exactly = late - update.STALE_AFTER
+        self.assertEqual(just_under.date(), late.date())
+        self.assertFalse(update.should_run(late, False, just_under)[0])
+        ok, why = update.should_run(late, False, exactly)
+        self.assertTrue(ok)
+        self.assertEqual(why, "last commit is older than 20 hours")
+        # A commit from the previous PT date is due even when it is younger than 20 hours.
+        recent_yesterday = _pt(2026, 11, 20, 8, 0) - dt.timedelta(hours=10)
+        self.assertEqual(recent_yesterday.date(), dt.date(2026, 11, 19))
+        ok, why = update.should_run(_pt(2026, 11, 20, 8, 0), False, recent_yesterday)
+        self.assertTrue(ok)
+        self.assertEqual(why, "last commit is not on this PT date")
+
+    def test_weekend_window_stays_hourly_and_outside_it_uses_staleness(self):
+        sat_morning = _pt(2026, 11, 21, 8, 0)
+        self.assertTrue(update.should_run(sat_morning, False, None)[0])
+        self.assertFalse(update.should_run(sat_morning, False, sat_morning - dt.timedelta(hours=1))[0])
+        self.assertTrue(update.should_run(_pt(2026, 11, 21, 9, 0), False, None)[0])
+        before_window = _pt(2026, 11, 21, 12, 59)
+        self.assertFalse(update.should_run(before_window, False, before_window - dt.timedelta(hours=1))[0])
+        ok, why = update.should_run(_pt(2026, 11, 21, 13, 0), False, _pt(2026, 11, 21, 12, 50))
         self.assertTrue(ok)
         self.assertIn("hourly window", why)
-        self.assertTrue(update.should_run(_pt(2026, 11, 21, 23, 0), False, True)[0])
-        self.assertTrue(update.should_run(_pt(2026, 11, 22, 0, 0), False, True)[0])
-        self.assertTrue(update.should_run(_pt(2026, 11, 22, 10, 59), False, True)[0])
-        self.assertTrue(update.should_run(_pt(2026, 11, 22, 11, 0), False, False)[0])
-        self.assertFalse(update.should_run(_pt(2026, 11, 22, 15, 0), False, True)[0])
-        self.assertFalse(update.should_run(_pt(2026, 11, 23, 8, 0), False, False)[0])
-        self.assertTrue(update.should_run(_pt(2026, 11, 23, 9, 30), False, False)[0])
-        self.assertFalse(update.should_run(_pt(2026, 11, 23, 18, 0), False, True)[0])
+        self.assertTrue(update.should_run(_pt(2026, 11, 21, 23, 0), False, _pt(2026, 11, 21, 22, 0))[0])
+        self.assertTrue(update.should_run(_pt(2026, 11, 22, 0, 0), False, _pt(2026, 11, 21, 23, 0))[0])
+        self.assertTrue(update.should_run(_pt(2026, 11, 22, 10, 59), False, _pt(2026, 11, 22, 10, 0))[0])
+        self.assertTrue(update.should_run(_pt(2026, 11, 22, 11, 0), False, None)[0])
+        sunday_afternoon = _pt(2026, 11, 22, 15, 0)
+        self.assertFalse(update.should_run(sunday_afternoon, False, sunday_afternoon - dt.timedelta(hours=1))[0])
+        # Monday before 9 AM used to be a hard skip. It refreshes when yesterday is the last commit.
+        monday_early = _pt(2026, 11, 23, 8, 0)
+        self.assertTrue(update.should_run(monday_early, False, _pt(2026, 11, 22, 15, 0))[0])
+        self.assertTrue(update.should_run(_pt(2026, 11, 23, 9, 30), False, None)[0])
+        monday_evening = _pt(2026, 11, 23, 18, 0)
+        self.assertFalse(update.should_run(monday_evening, False, monday_evening - dt.timedelta(hours=1))[0])
 
     def test_committed_on_uses_the_pacific_date(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1037,12 +1069,35 @@ class ScheduleGate(unittest.TestCase):
             self.assertTrue(update.committed_on(thu_night, ["zbt-report.js"], root=d))
             self.assertFalse(update.committed_on(fri_morning, ["zbt-report.js"], root=d))
             self.assertFalse(update.committed_on(fri_night, ["does-not-exist.js"], root=d))
+            # latest_commit follows git history, not the maximum committer date.
+            # zbt-report.js was committed last, with an earlier committer time than best-league.
+            def utc(when):
+                return when.astimezone(dt.timezone.utc).replace(microsecond=0)
+
+            self.assertEqual(utc(update.latest_commit(update.REPORT_FILES, root=d)),
+                             dt.datetime(2026, 11, 20, 7, 30, tzinfo=dt.timezone.utc))
+            self.assertEqual(utc(update.latest_commit(["best-league-report.js"], root=d)),
+                             dt.datetime(2026, 11, 21, 7, 30, tzinfo=dt.timezone.utc))
+            self.assertEqual(utc(update.latest_commit(update.RANK_FILES, root=d)),
+                             dt.datetime(2026, 11, 21, 8, 30, tzinfo=dt.timezone.utc))
+            self.assertIsNone(update.latest_commit(["does-not-exist.js"], root=d))
+            # best-league's own commit is Friday 11:30 PM PT: same PT date as fri_night, minutes old.
+            # Saturday morning that commit is a previous PT date, and still under 20 hours old.
+            best_last = update.latest_commit(["best-league-report.js"], root=d)
+            self.assertFalse(update.should_run(fri_night, False, best_last)[0])
+            due, why = update.should_run(sat_morning, False, best_last)
+            self.assertTrue(due)
+            self.assertEqual(why, "last commit is not on this PT date")
 
     def test_skip_writes_outputs_without_a_password(self):
         keys = ("FH_REPORT_PASSWORD", "FORCE", "FH_NOW", "GITHUB_OUTPUT")
         saved = {k: os.environ.get(k) for k in keys}
         fd, path = tempfile.mkstemp()
         os.close(fd)
+        orig = update.latest_commit
+        # Friday 7:30 AM PT used to be a hard skip. A same-day commit an hour earlier still skips,
+        # and the run exits before the password is required.
+        update.latest_commit = lambda paths, root=None: dt.datetime(2026, 11, 20, 6, 30, tzinfo=update.PT)
         os.environ.pop("FH_REPORT_PASSWORD", None)
         os.environ["FORCE"] = "false"
         os.environ["FH_NOW"] = "2026-11-20T15:30:00Z"  # Friday 7:30 AM PT
@@ -1053,6 +1108,32 @@ class ScheduleGate(unittest.TestCase):
             self.assertIn("reports=false\n", text)
             self.assertIn("rankings=false\n", text)
         finally:
+            update.latest_commit = orig
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            os.remove(path)
+
+    def test_early_morning_is_due_and_still_refuses_to_write_without_a_password(self):
+        keys = ("FH_REPORT_PASSWORD", "FORCE", "FH_NOW", "GITHUB_OUTPUT")
+        saved = {k: os.environ.get(k) for k in keys}
+        fd, path = tempfile.mkstemp()
+        os.close(fd)
+        orig = update.latest_commit
+        update.latest_commit = lambda paths, root=None: dt.datetime(2026, 11, 19, 3, 17, tzinfo=update.PT)
+        os.environ.pop("FH_REPORT_PASSWORD", None)
+        os.environ["FORCE"] = "false"
+        os.environ["FH_NOW"] = "2026-11-20T11:17:00Z"  # Friday 3:17 AM PT
+        os.environ["GITHUB_OUTPUT"] = path
+        try:
+            self.assertEqual(update.main(), 1)
+            text = Path(path).read_text()
+            self.assertIn("reports=true\n", text)
+            self.assertIn("rankings=true\n", text)
+        finally:
+            update.latest_commit = orig
             for k, v in saved.items():
                 if v is None:
                     os.environ.pop(k, None)
@@ -1065,12 +1146,14 @@ class ScheduleGate(unittest.TestCase):
         saved = {k: os.environ.get(k) for k in keys}
         fd, path = tempfile.mkstemp()
         os.close(fd)
-        orig = update.committed_on
+        orig = update.latest_commit
 
-        def only_reports(now_pt, paths, root=None):
-            return "best-league-report.js" in list(paths)
+        def only_reports(paths, root=None):
+            if "best-league-report.js" in list(paths):
+                return dt.datetime(2026, 11, 20, 14, 0, tzinfo=update.PT)
+            return dt.datetime(2026, 11, 19, 15, 0, tzinfo=update.PT)
 
-        update.committed_on = only_reports
+        update.latest_commit = only_reports
         os.environ.pop("FH_REPORT_PASSWORD", None)
         os.environ["FORCE"] = "false"
         os.environ["FH_NOW"] = "2026-11-20T23:00:00Z"  # Friday 3:00 PM PT
@@ -1081,7 +1164,7 @@ class ScheduleGate(unittest.TestCase):
             self.assertIn("reports=false\n", text)
             self.assertIn("rankings=true\n", text)
         finally:
-            update.committed_on = orig
+            update.latest_commit = orig
             for k, v in saved.items():
                 if v is None:
                     os.environ.pop(k, None)
@@ -1144,6 +1227,10 @@ class RankingsRefresh(unittest.TestCase):
     def test_update_workflow_refreshes_power_and_luck_on_the_same_gate(self):
         text = (ROOT / ".github/workflows/update.yml").read_text()
         self.assertIn('cron: "17 * * * *"', text)
+        self.assertIn('cron: "47 14 * * *"', text)
+        self.assertIn('cron: "47 20 * * *"', text)
+        self.assertIn("older than ~20 hours", text)
+        self.assertNotIn("before 9:00 AM PT, outside that window", text)
         self.assertIn("timeout-minutes: 40", text)
         self.assertIn("fetch-depth: 0", text)
         self.assertIn("python tools/podcast.py --league all\n", text)
