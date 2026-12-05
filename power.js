@@ -15,6 +15,21 @@ function ptier(v,hi,lo){return v>=hi?"success":v>=lo?"warning":"danger"}
 function rec(w,l,t){return w+"-"+l+(t?"-"+t:"")}
 function ord(n){return n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th')}
 function ptTime(iso){try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(iso))+" PT"}catch(e){return iso}}
+/* exact clinch flags from tools/power.py; the percentage beside them is still the simulation */
+function spotOf(t,k){var bye=k==="bye";return{clin:!!(bye?t.bye_clinch:t.clinch),elim:!!(bye?t.bye_elim:t.elim),v:+(bye?t.bye:t.playoff)||0,scen:bye?t.bye_scenario:t.scenario}}
+function spotText(t,k,precise){var f=spotOf(t,k),v=f.v,s;
+if(f.elim)return "Eliminated";
+if(!(v>0)||Math.round(v*10)/10===0)s="<0.1%";
+else if(v>=99.95)s=f.clin?"100%":">99.9%";
+else if(!precise&&!f.clin&&Math.round(v)>=100)s=pc(v);
+else s=precise?pc(v):(v>0&&v<0.5?"<1%":Math.round(v)+"%");
+return f.clin?s+" \u2713":s}
+function spotHTML(t,k,precise){var f=spotOf(t,k);
+if(f.elim)return '<span class="elim" title="No remaining result gets them in">Eliminated</span>';
+var s=spotText(t,k,precise).replace(/[<>]/g,function(c){return c==="<"? "&lt;":"&gt;"});
+if(f.clin)s=s.replace(" \u2713",' <span class="ck" title="'+(k==="bye"?"Bye clinched (guaranteed bye)":"Clinched (guaranteed spot)")+'">\u2713</span>');
+return s}
+function spotLine(t,k){var f=spotOf(t,k);return f.scen&&!f.clin&&!f.elim?'<span class="sc v-'+k+'">'+esc(f.scen)+'</span>':""}
 
 /* ---- odds over time (Power Rankings tab, and a compact copy at the top of the weekly report: opt.compact) */
 function oddsChart(D,opt){opt=opt||{};var cp=!!opt.compact,T=D.teams,h=[],KEY=D.key||"best",TITLE=D.title||"Best League",NB=D.nbye==null?2:D.nbye;
@@ -33,7 +48,6 @@ var SHN={},SHC={};T.forEach(function(t){var k=short0(t.name);SHC[k]=(SHC[k]||0)+
 T.forEach(function(t){var k=short0(t.name);SHN[t.rid]=SHC[k]>1?(String(t.name).length>15?String(t.name).slice(0,14)+"\u2026":String(t.name)):k});
 function short(nm){for(var i=0;i<T.length;i++)if(T[i].name===nm)return SHN[T[i].rid];return short0(nm)}
 function shortM(nm){var s=short(nm);return s.length>10?s.slice(0,9).replace(/[\s.]+$/,"")+"\u2026":s}
-function r0(v){return v>0&&v<0.5?"<1%":Math.round(v)+"%"}
 /* records: D.recs[rid][w-1] = [W,L,T] after completed week w (tools/records.py / power.py); the label uses the current record */
 var RC=D.recs||{},LAST=D.last==null?D.cur-1:D.last;
 function rtx(a){return a?a[0]+"-"+a[1]+(a[2]?"-"+a[2]:""):""}
@@ -42,11 +56,11 @@ function recAt(rid,h){if(h.week<=0)return "";var a=RC[rid],w=h.live?LAST:Math.mi
 var recNote=LAST<D.cur?'Records are through week '+LAST+' (week '+D.cur+' in progress).':'Records are through week '+LAST+'.';
 var order=T.slice().sort(function(a,b){return b.playoff-a.playoff||b.bye-a.bye}),ci={},cd={};order.forEach(function(t,i){ci[t.rid]=COL[i%COL.length];cd[t.rid]=DASH[i%DASH.length]});
 function svg(k,mob,cp){/* mobile: two-line end labels (name, then record and odds) so they stay readable without eating the plot width */
-var W=mob?400:cp?1200:1000,Ht=mob?(cp?460:500):cp?330:430,fs=mob?12:14,lw=mob?118:214,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb,gap=Math.round(fs*(mob?2.45:1.4));
+var W=mob?400:cp?1200:1000,Ht=mob?(cp?460:500):cp?330:430,fs=mob?12:14,lw=mob?156:280,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb,gap=Math.round(fs*(mob?2.45:1.4));
 function X(i){return ml+cw*i/(n-1)}function Y(v){return mt+ch*(1-v/100)}
 var g='<svg class="oc oc-'+k+'" viewBox="0 0 '+W+' '+Ht+'" style="font-size:'+fs+'px" role="img" aria-label="'+(k==="po"?"Playoff":"Bye")+' odds by week">';
 [0,25,50,75,100].forEach(function(v){g+='<line class="gl" x1="'+ml+'" x2="'+(W-mr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text class="ax" x="'+(ml-6)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+v+'%</text>'});
-H.forEach(function(h,i){var l=xl(h);g+='<text class="ax" x="'+X(i)+'" y="'+(Ht-8)+'" text-anchor="middle">'+(mob&&l.indexOf("-")>0?'<tspan x="'+X(i)+'" dy="-0.55em">'+l.split("-")[0]+'-</tspan><tspan x="'+X(i)+'" dy="1.1em">'+l.split("-")[1]+'</tspan>':l)+'</text>'});
+H.forEach(function(h,i){if(mob&&n>8&&i%3&&i!==n-1)return;var l=xl(h);g+='<text class="ax" x="'+X(i)+'" y="'+(Ht-8)+'" text-anchor="middle">'+(mob&&l.indexOf("-")>0?'<tspan x="'+X(i)+'" dy="-0.55em">'+l.split("-")[0]+'-</tspan><tspan x="'+X(i)+'" dy="1.1em">'+l.split("-")[1]+'</tspan>':l)+'</text>'});
 /* end labels with collision avoidance */
 var L=order.map(function(t){var y=Y(H[n-1][k][t.rid]);return{t:t,y0:y,y:y}}).sort(function(a,b){return a.y0-b.y0||b.t.playoff-a.t.playoff});
 var lo=mt+fs*(mob?0.9:0.4),hi=mt+ch-(mob?fs*0.6:0);L.forEach(function(l,i){l.y=Math.max(l.y0,i?L[i-1].y+gap:lo)});
@@ -55,7 +69,14 @@ var ly={};L.forEach(function(l){ly[l.t.rid]=l});
 order.slice().reverse().forEach(function(t){var pts=H.map(function(h,i){return X(i).toFixed(1)+","+Y(h[k][t.rid]).toFixed(1)}).join(" "),l=ly[t.rid],xe=X(n-1),lx=xe+(mob?18:34);
 g+='<g data-r="'+t.rid+'" style="color:'+ci[t.rid]+'" onclick="powerFocus(this,'+t.rid+')"><polyline class="ln" points="'+pts+'"'+(cd[t.rid]?' stroke-dasharray="'+cd[t.rid]+'"':'')+'/><polyline class="hit" points="'+pts+'"><title>'+esc(t.name)+' ('+recNow(t)+')</title></polyline>';
 H.forEach(function(h,i){g+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(h[k][t.rid]).toFixed(1)+'"><title>'+esc(t.name)+', '+xl(h)+': '+pc(h[k][t.rid])+(function(r){return r?' (record '+r+(h.live?', week '+h.week+' in progress':' after week '+Math.min(h.week,LAST))+')':''})(recAt(t.rid,h))+(h.live&&t.wk?'; week '+h.week+' so far '+f1(t.wk.locked)+' pts, projected '+f1(t.wk.mu):'')+'</title></circle>'});
-g+='<path class="ld" d="M'+(xe+5)+' '+l.y0.toFixed(1)+'L'+(lx-4)+' '+l.y.toFixed(1)+'"/><text class="lb" x="'+lx+'" y="'+(l.y+fs*(mob?-0.15:0.36)).toFixed(1)+'">'+esc(mob?shortM(t.name):short(t.name))+(mob?'<tspan class="l2" x="'+lx+'" dy="1.15em">':' ')+'<tspan class="rc">('+recNow(t)+')</tspan> <tspan class="lv">'+r0(H[n-1][k][t.rid])+'</tspan>'+(mob?'</tspan>':'')+'<title>'+esc(t.name)+' ('+recNow(t)+')</title></text></g>'});
+var elim=(k==="po"&&t.elim)||(k==="bye"&&t.bye_elim);
+var tip=esc(t.name)+' ('+recNow(t)+')';
+if(k==="po"&&t.clinch)tip+=". Clinched (guaranteed spot)";
+else if(k==="bye"&&t.bye_clinch)tip+=". Bye clinched (guaranteed bye)";
+else if(elim)tip+=". Eliminated";
+else if(k==="po"&&t.scenario)tip+=". "+esc(t.scenario);
+else if(k==="bye"&&t.bye_scenario)tip+=". "+esc(t.bye_scenario);
+g+='<path class="ld" d="M'+(xe+5)+' '+l.y0.toFixed(1)+'L'+(lx-4)+' '+l.y.toFixed(1)+'"/><text class="lb" x="'+lx+'" y="'+(l.y+fs*(mob?-0.15:0.36)).toFixed(1)+'">'+esc(mob?shortM(t.name):short(t.name))+(mob?'<tspan class="l2" x="'+lx+'" dy="1.15em">':' ')+'<tspan class="rc">('+recNow(t)+')</tspan> <tspan class="lv'+(elim?' elim':'')+'">'+esc(spotText(t,k,false))+'</tspan>'+(mob?'</tspan>':'')+'<title>'+tip+'</title></text></g>'});
 return g+'</svg>'}
 /* one builder per league (several leagues can be on one page); the resize handler redraws each chart with its own */
 var OB=window.__oddsB=window.__oddsB||{};OB[KEY]=function(mob,cp){return svg("po",mob,cp)+(NB?svg("bye",mob,cp):"")};
@@ -74,8 +95,9 @@ if(cp)h.push('<section class="odds repodds" data-k="po"><h2>Playoff odds through
 else h.push('<section class="odds" data-k="po"><h2>Odds through the season</h2><p class="cap">Each point reruns the simulation with only what was known after that week. Pre-draft = '+(noKeep?'before the draft':'keepers only')+'; Pre = after the draft; W'+D.cur+'* = now (week '+D.cur+' in progress). Hover or tap a team to spotlight it. '+recNote+'</p>');
 if(NB)h.push('<div class="seg"><button type="button" aria-pressed="true" onclick="powerOdds(this,\'po\')">Playoff %</button><button type="button" aria-pressed="false" onclick="powerOdds(this,\'bye\')">Bye %</button></div>');
 h.push('<div class="ocw" data-key="'+esc(KEY)+'" data-m="'+isMob()+'" data-c="'+(cp?1:0)+'">'+OB[KEY](isMob(),cp)+'</div><div class="ol">');
-order.forEach(function(t){h.push('<button type="button" data-r="'+t.rid+'" onclick="powerFocus(this,'+t.rid+')"><svg width="26" height="8"><line x1="1" y1="4" x2="25" y2="4" stroke="'+ci[t.rid]+'" stroke-width="4"'+(cd[t.rid]?' stroke-dasharray="7 3"':'')+'/></svg><span class="nm">'+esc(short(t.name))+'</span><span class="rc">('+recNow(t)+')</span><b class="v-po">'+r0(t.playoff)+'</b><b class="v-bye">'+r0(t.bye)+'</b></button>')});
-h.push('</div>'+meth+'</section>')
+order.forEach(function(t){h.push('<button type="button" data-r="'+t.rid+'" onclick="powerFocus(this,'+t.rid+')"><span class="top"><svg width="26" height="8"><line x1="1" y1="4" x2="25" y2="4" stroke="'+ci[t.rid]+'" stroke-width="4"'+(cd[t.rid]?' stroke-dasharray="7 3"':'')+'/></svg><span class="nm">'+esc(short(t.name))+'</span><span class="rc">('+recNow(t)+')</span><b class="v-po'+(t.elim?' elim':'')+'">'+spotHTML(t,"po",false)+'</b><b class="v-bye'+(t.bye_elim?' elim':'')+'">'+spotHTML(t,"bye",false)+'</b></span>'+spotLine(t,"po")+spotLine(t,"bye")+'</button>')});
+var anySpot=T.some(function(t){return t.clinch||t.elim||t.bye_clinch||t.bye_elim||t.scenario||t.bye_scenario});
+h.push('</div>'+(anySpot?'<p class="lgnd">\u2713 Clinched (guaranteed spot). A bye check is a guaranteed bye. Eliminated means no remaining result gets them in. The line under a team is what still has to happen.</p>':'')+meth+'</section>')
 return h.join("")}
 window.buildPowerOdds=function(D,opt){return D?oddsChart(D,opt):""};
 /* Ben's (podcast co-host) rankings, keyed by Sleeper roster_id: Best League only */
@@ -115,6 +137,8 @@ function who(t){return '<b>'+esc(t.name)+'</b> <span class="mgr">'+esc(t.user)+'
 function pr(t){var w=Math.round(t.pwins);return w+"-"+(t.games-w)}
 var maxF=Math.max.apply(null,T.map(function(t){return t.first})),nMax=T.filter(function(x){return x.first===maxF}).length;
 function note(t){
+ if(t.elim)return "Eliminated";
+ if(t.clinch)return t.first===maxF?"Clinched; "+(nMax>1?"co-favorite":"favorite")+" for 1st":"Clinched";
  if(t.playoff>=90)return t.first===maxF?"Near-lock; "+(nMax>1?"co-favorite":"favorite")+" for 1st":"Near-lock for the playoffs";
  if(t.ap<45&&t.w>=4)return "Record ahead of the roster";
  if(t.playoff>=60)return "Likely in";
@@ -134,9 +158,10 @@ var top=T[0],byAp=T.slice().sort(function(a,b){return b.ap-a.ap}),bySos=T.slice(
 var hole=byAp.filter(function(t){return t.playoff<30})[0];
 var bub=T.slice().sort(function(a,b){return Math.abs(a.playoff-50)-Math.abs(b.playoff-50)})[0];
 h.push('<section class="quick"><h2>The headlines</h2><ul>');
-h.push('<li>No. 1: '+who(top)+', '+rec(top.w,top.l,top.t)+', '+pc(top.playoff)+' to make the playoffs, '+pc(top.title)+' to win it all.</li>');
-if(hole)h.push('<li>Best roster in a hole: '+who(hole)+', '+ord(byAp.indexOf(hole)+1)+' in strength but '+rec(hole.w,hole.l,hole.t)+': '+pc(hole.playoff)+' playoff odds.</li>');
-h.push('<li>Bubble: '+who(bub)+', '+pc(bub.playoff)+'.</li>');
+function spotPhrase(t){return t.elim?"eliminated":spotText(t,"po",true)}
+h.push('<li>No. 1: '+who(top)+', '+rec(top.w,top.l,top.t)+', '+(top.elim?"eliminated from the playoffs":spotPhrase(top)+" to make the playoffs")+', '+pc(top.title)+' to win it all.</li>');
+if(hole)h.push('<li>Best roster in a hole: '+who(hole)+', '+ord(byAp.indexOf(hole)+1)+' in strength but '+rec(hole.w,hole.l,hole.t)+': '+(hole.elim?"eliminated":spotPhrase(hole)+" playoff odds")+'.</li>');
+h.push('<li>Bubble: '+who(bub)+', '+spotPhrase(bub)+'.</li>');
 function se(t){return t.playoff-t.po_neutral}
 function sg(v){var r=Math.round(v*10)/10;return (r>0?"+":r<0?"\u2212":"")+Math.abs(r).toFixed(1)}
 var e0=bySos[0],e1=bySos[bySos.length-1];
@@ -148,7 +173,8 @@ var tS=tiers(T.map(function(t){return t.strength}),true);
 var pw=D.pw;
 h.push('<section><h2>Power rankings</h2><p class="cap">Ranked by a blend of team strength ('+Math.round(pw.strength*100)+'%: chance to beat a random league opponent each week, weeks '+(D.cur+1)+'\u2013'+D.reg_end+'), playoff odds ('+Math.round(pw.playoff*100)+'%), odds of finishing 1st ('+Math.round(pw.first*100)+'%) and title odds ('+Math.round(pw.title*100)+'%). Odds come from '+D.sims.toLocaleString("en-US")+' simulated seasons.'+(HASBEN?' Ben\u2019s rank is Ben\u2019s own list.':'')+'</p>');
 h.push('<div class="scroll"><table><thead><tr><th>Rank</th>'+(HASBEN?'<th>Ben\u2019s rank</th>':'')+'<th>Team</th><th>Manager</th><th>Record</th><th>Points for</th><th>Strength (pts/wk)</th><th>Proj. record</th><th>Playoff %</th><th>1st place %</th><th>Title %</th><th>Note</th></tr></thead><tbody>');
-T.forEach(function(t,i){h.push('<tr><td>'+t.rank+'</td>'+(HASBEN?'<td>'+(BEN[t.rid]||'\u2013')+'</td>':'')+'<td>'+esc(t.name)+'</td><td>'+esc(t.user)+'</td><td>'+rec(t.w,t.l,t.t)+'</td><td>'+f1(t.pf)+'</td><td>'+pill(f1(t.strength),tS[i])+'</td><td>'+pr(t)+'</td><td>'+pill(pc(t.playoff),ptier(t.playoff,67,33))+'</td><td>'+pill(pc(t.first),ptier(t.first,20,5))+'</td><td>'+pill(pc(t.title),ptier(t.title,15,5))+'</td><td class="nt">'+note(t)+'</td></tr>')});
+T.forEach(function(t,i){var po=t.elim?spotHTML(t,"po",true):pill(spotHTML(t,"po",true),ptier(t.playoff,67,33));
+h.push('<tr><td>'+t.rank+'</td>'+(HASBEN?'<td>'+(BEN[t.rid]||'\u2013')+'</td>':'')+'<td>'+esc(t.name)+'</td><td>'+esc(t.user)+'</td><td>'+rec(t.w,t.l,t.t)+'</td><td>'+f1(t.pf)+'</td><td>'+pill(f1(t.strength),tS[i])+'</td><td>'+pr(t)+'</td><td class="po">'+po+spotLine(t,"po")+'</td><td>'+pill(pc(t.first),ptier(t.first,20,5))+'</td><td>'+pill(pc(t.title),ptier(t.title,15,5))+'</td><td class="nt">'+note(t)+'</td></tr>')});
 h.push('</tbody></table></div></section>');
 
 
@@ -156,7 +182,7 @@ h.push('</tbody></table></div></section>');
 h.push('<section><h2>Projected finish</h2><p class="cap">Where each team finished across the simulations. The number is the average final standing.</p>');
 h.push('<div class="lg">'+(NB?'<span><i class="success"></i>Bye (seed '+rng(1,NB)+')</span>':'')+'<span><i class="warning"></i>Playoffs (seed '+rng(NB+1,D.nplay)+')</span><span><i></i>Out</span></div><div class="bars stk">');
 T.forEach(function(t){var by_=t.bye,p3=t.playoff-t.bye,out=100-t.playoff;
-h.push('<div class="bar" title="'+esc(t.name)+': bye '+pc(by_)+', playoffs '+pc(t.playoff)+'"><span class="bl">'+esc(t.name)+'</span><span class="bt"><span class="bf success" style="width:'+by_.toFixed(1)+'%"></span><span class="bf warning" style="width:'+p3.toFixed(1)+'%"></span><span class="bf danger" style="width:'+out.toFixed(1)+'%"></span></span><span class="bv">'+ord(Math.round(t.avgfin))+'</span></div>')});
+h.push('<div class="bar" title="'+esc(t.name)+': bye '+esc(spotText(t,"bye",true))+', playoffs '+esc(spotText(t,"po",true))+(t.scenario?". "+t.scenario:"")+'"><span class="bl">'+esc(t.name)+'</span><span class="bt"><span class="bf success" style="width:'+by_.toFixed(1)+'%"></span><span class="bf warning" style="width:'+p3.toFixed(1)+'%"></span><span class="bf danger" style="width:'+out.toFixed(1)+'%"></span></span><span class="bv">'+ord(Math.round(t.avgfin))+'</span></div>')});
 h.push('</div></section>');
 
 /* ---- schedule */

@@ -168,4 +168,13 @@ td.tw{white-space:normal;min-width:190px;max-width:360px}.inj{color:var(--mut);f
 .lockmsg{margin:0;min-height:1.3em;color:var(--r);font-weight:600;font-size:14px}
 /* compact playoff-odds chart at the top of the Best League weekly report (power.js, opt.compact) */
 .odds .mh{margin:18px 0 4px;padding-top:12px;border-top:1px solid var(--line,#e3e8e5)}
-.oc .rc{font-weight:500;font-size:.86em;fill:var(--mut)}.oc .l2{font-size:.95em}.ol button{min-width:0}.ol .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.ol .rc{color:var(--mut);font-size:.9em;white-space:nowrap;flex:none}.ol button b{flex:none}
+.oc .rc{font-weight:500;font-size:.86em;fill:var(--mut)}.oc .l2{font-size:.95em}.ol button{min-width:0;flex-wrap:wrap}.ol .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.ol .rc{color:var(--mut);font-size:.9em;white-space:nowrap;flex:none}.ol button b{flex:none}
+.ol{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.ol .top{display:flex;align-items:center;gap:7px;width:100%;min-width:0}
+@media(max-width:600px){.ol{grid-template-columns:1fr}}
+.ol .sc{flex:1 0 100%;padding-left:33px;color:var(--mut);font-size:11px;font-weight:500;line-height:1.25}
+.ol button b.elim,.elim{color:var(--mut);font-weight:500}
+.oc .lv.elim{fill:var(--mut)}
+.odds .lgnd{color:var(--mut);font-size:12px;margin:8px 0 0}
+td.po{white-space:normal;min-width:8.2rem}
+td.po .sc{display:block;max-width:12rem;color:var(--mut);font-size:11px;font-weight:500;line-height:1.25;margin-top:2px}

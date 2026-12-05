@@ -17,6 +17,9 @@ Model (also summarized on the page):
   from players who have not played yet. Weekly noise = the spread of real scores around each team's average (less the part
   future injuries now explain). Future weeks also draw random injuries per player (tools/injury.py); lineups re-form from the bench.
   Standings: wins (ties = half), then points for. Playoffs: Sleeper's fixed winners bracket (no reseeding).
+  Clinch / elimination (separate from the percentages): with at most two regular-season weeks left, every
+  win/loss outcome of the remaining matchups is enumerated. The current week counts as undecided. A tie on
+  wins is taken both ways, because points for can still change.
 """
 import json, os, sys, math, random, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -331,6 +334,139 @@ def stake_odds(draws, rec, rids, pairs, nplay, cur):
     return {r: dict(opp=opp[r], win=round(hit[r][0] / n * 100, 1), loss=round(hit[r][1] / n * 100, 1)) for r in rids if r in opp}
 
 
+def _blank_clinch(rids):
+    return {r: dict(clinch=False, elim=False, bye_clinch=False, bye_elim=False,
+                    scenario="", bye_scenario="", best_rank=None, worst_rank=None) for r in rids}
+
+
+def _win_phrase(n, tail):
+    """'1 win' or '2 wins', then tail ('', ' plus help', ' plus tiebreak help')."""
+    return "%d win%s%s" % (n, "" if n == 1 else "s", tail)
+
+
+def _scenario(n_out, n_worst, n_best):
+    """Short path for a team that is neither clinched nor eliminated.
+
+    n_*[k] counts remaining-game outcomes in which this team wins exactly k of its own games.
+    'In with k wins' means every outcome with at least k wins is in even if this team loses
+    every points-for tie. Otherwise the smallest k that is in under the best tie is used:
+    'plus tiebreak help' when every such outcome still has them in the group (only the tie
+    can knock them out), 'plus help' when some of those outcomes leave them strictly short,
+    and 'win out and lots of help' when they must win every game and fewer than half of
+    those outcomes get them in even with the tiebreak.
+    """
+    G = len(n_out) - 1
+
+    def covers(arr, k):
+        return sum(n_out[k:]) > 0 and all(arr[j] == n_out[j] for j in range(k, G + 1))
+
+    for k in range(0, G + 1):
+        if covers(n_worst, k):
+            return "" if k == 0 else "In with " + _win_phrase(k, "")
+    for k in range(0, G + 1):
+        if covers(n_best, k):
+            if k == 0:
+                return "Needs tiebreak help"
+            if k == G and G > 1:
+                return "Needs to win out plus tiebreak help"
+            return "Needs " + _win_phrase(k, " plus tiebreak help")
+    live = [k for k in range(0, G + 1) if n_best[k]]
+    if not live:
+        return ""
+    N = live[0]
+    if N == 0:
+        return "Needs help"
+    if N == G and n_out[N] and n_best[N] / n_out[N] < 0.5:
+        return "Needs to win out and lots of help"
+    return "Needs " + _win_phrase(N, " plus help")
+
+
+def playoff_clinch(rec, rids, matchups, nplay, nbye, weeks_left):
+    """Exact clinch and elimination from the real remaining matchups.
+
+    Weeks still to play include the current week, and that week's games count as undecided
+    (a Thursday final does not lock the fantasy matchup). Each matchup is a win or a loss,
+    at most 2^14 outcomes, and only when two or fewer regular-season weeks remain. Points
+    for can still move, so a tie on wins is not broken with today's points: worst rank puts
+    this team behind everyone it is tied with, best rank puts it ahead of them. Sleeper's
+    order is wins, then points for, then points against; that full order is used only when
+    no games remain. With three or more weeks left the flags stay false.
+    """
+    rids = list(rids)
+    if weeks_left > 2 or len(matchups) > 14:
+        return _blank_clinch(rids)
+    units = {r: 2 * rec[r]["w"] + rec[r].get("t", 0) for r in rids}
+
+    def pack(best, worst, n_out=None, n_worst_po=None, n_best_po=None, n_worst_bye=None, n_best_bye=None):
+        out = {}
+        for r in rids:
+            clinch = worst[r] <= nplay
+            elim = best[r] > nplay
+            bye_clinch = worst[r] <= nbye if nbye else False
+            bye_elim = best[r] > nbye if nbye else True
+            scenario = "" if clinch or elim or not n_out else _scenario(n_out[r], n_worst_po[r], n_best_po[r])
+            bye_scenario = ""
+            if nbye and not bye_clinch and not bye_elim and n_out:
+                bye_scenario = _scenario(n_out[r], n_worst_bye[r], n_best_bye[r])
+            out[r] = dict(clinch=clinch, elim=elim, bye_clinch=bye_clinch, bye_elim=bye_elim,
+                          scenario=scenario, bye_scenario=bye_scenario, best_rank=best[r], worst_rank=worst[r])
+        return out
+
+    if not matchups:
+        order = sorted(rids, key=lambda r: (-units[r], -rec[r].get("pf", 0.0), -rec[r].get("pa", 0.0)))
+        rank = {r: i + 1 for i, r in enumerate(order)}
+        return pack(rank, rank)
+
+    games = [(a, b) for a, b in matchups]
+    own = {r: [] for r in rids}
+    for i, (a, b) in enumerate(games):
+        own[a].append(i)
+        own[b].append(i)
+    n_out, n_wp, n_bp, n_wb, n_bb = {}, {}, {}, {}, {}
+    for r in rids:
+        g = len(own[r]) + 1
+        n_out[r] = [0] * g
+        n_wp[r] = [0] * g
+        n_bp[r] = [0] * g
+        n_wb[r] = [0] * g
+        n_bb[r] = [0] * g
+    best = {r: len(rids) + 1 for r in rids}
+    worst = {r: 0 for r in rids}
+    n = len(games)
+    for mask in range(1 << n):
+        wins = dict(units)
+        got = {r: 0 for r in rids}
+        for i, (a, b) in enumerate(games):
+            if (mask >> i) & 1:
+                wins[a] += 2
+                got[a] += 1
+            else:
+                wins[b] += 2
+                got[b] += 1
+        order = sorted(rids, key=lambda r: -wins[r])
+        i = 0
+        while i < len(order):
+            j = i + 1
+            while j < len(order) and wins[order[j]] == wins[order[i]]:
+                j += 1
+            for t in order[i:j]:
+                b, w = i + 1, j
+                k = got[t]
+                best[t] = min(best[t], b)
+                worst[t] = max(worst[t], w)
+                n_out[t][k] += 1
+                if w <= nplay:
+                    n_wp[t][k] += 1
+                if b <= nplay:
+                    n_bp[t][k] += 1
+                if nbye and w <= nbye:
+                    n_wb[t][k] += 1
+                if nbye and b <= nbye:
+                    n_bb[t][k] += 1
+            i = j
+    return pack(best, worst, n_out, n_wp, n_bp, n_wb, n_bb)
+
+
 def bracket(league_id, order, nplay):
     """Sleeper's winners bracket as seed-based matches on the path to the title.
     order = current standings (roster ids, best first; Sleeper fills its bracket from the same standings).
@@ -553,6 +689,9 @@ def main(lg, sims=10000):
 
     # ---------------- Monte Carlo
     PR = {w: pairs(w) for w in range(cur, reg_end + 1)}
+    weeks_left = (reg_end - cur + 1) if cur <= reg_end else 0
+    remain = [pair for w in range(cur, reg_end + 1) for pair in PR[w]] if cur <= reg_end else []
+    clin = playoff_clinch(rec, rids, remain, nplay, nbye, weeks_left)
     TK = tau_k(last, sd)
 
     def simulate(rng, pairfn, n, playoffs, sink=None):
@@ -615,6 +754,9 @@ def main(lg, sims=10000):
                          ppg=round(ppg[r], 1), proj=round(sum(lineup(slots, [(ppts(p, w), pos(p), p) for p in team[r]["players"]])[0] for w in fut) / len(fut), 1), strength=round(strength[r], 1), ap=round(ap[r], 1),
                          pwins=round(wins_sum[r] / sims, 2), games=reg_end,
                          playoff=round(po, 1), first=round(seedc[r][0] / sims * 100, 1), bye=round(sum(seedc[r][:nbye]) / sims * 100, 1),
+                         clinch=clin[r]["clinch"], elim=clin[r]["elim"], bye_clinch=clin[r]["bye_clinch"], bye_elim=clin[r]["bye_elim"],
+                         scenario=clin[r]["scenario"], bye_scenario=clin[r]["bye_scenario"],
+                         best_rank=clin[r]["best_rank"], worst_rank=clin[r]["worst_rank"],
                          final=round(final[r] / sims * 100, 1),
                          po_neutral=round(sum(nseed[r]) / sims * 100, 1), first_neutral=round(nseed[r][0] / sims * 100, 1), title=round(title[r] / sims * 100, 1),
                          seeds=[round(c / sims * 100, 1) for c in seedc[r]], finish=[round(c / sims * 100, 1) for c in finc[r]],
@@ -674,6 +816,10 @@ def main(lg, sims=10000):
         f.write("/* Static snapshot generated by tools/power.py. The daily update and the rankings workflow both rewrite it. */\n")
         f.write("window.POWER=window.POWER||{};\nwindow.POWER[%s]=" % json.dumps(KEY) + json.dumps(data, separators=(",", ":"), ensure_ascii=False) + ";\n")
     S.log("wrote %s (weeks %d-%d left, %d sims, sd %.1f -> %.1f with injuries, k %.3f, tau %.1f)" % (OUT, cur, reg_end, sims, sd, sd_e, k, TK))
+    S.log("clinch: %s | out: %s | bye: %s" % (
+        ", ".join(x["name"] for x in rows if x["clinch"]) or "none",
+        ", ".join(x["name"] for x in rows if x["elim"]) or "none",
+        ", ".join(x["name"] for x in rows if x["bye_clinch"]) or "none"))
 
 
 if __name__ == "__main__":

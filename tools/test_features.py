@@ -70,6 +70,97 @@ class Stake(unittest.TestCase):
         power.set_cal("best")
 
 
+class Clinch(unittest.TestCase):
+    """Exact remaining-matchup enumeration. Points for are ignored on purpose."""
+
+    def test_a_lead_clinches_and_a_team_with_no_path_is_out(self):
+        rec = {1: power_rec(6), 2: power_rec(0), 3: power_rec(3), 4: power_rec(3)}
+        out = power.playoff_clinch(rec, [1, 2, 3, 4], [(1, 2), (3, 4)], 2, 1, 1)
+        self.assertTrue(out[1]["clinch"])
+        self.assertTrue(out[1]["bye_clinch"])
+        self.assertEqual(out[1]["scenario"], "")
+        self.assertEqual(out[1]["best_rank"], 1)
+        self.assertEqual(out[1]["worst_rank"], 1)
+        self.assertTrue(out[2]["elim"])
+        self.assertTrue(out[2]["bye_elim"])
+        self.assertEqual(out[2]["scenario"], "")
+        self.assertGreater(out[2]["best_rank"], 2)
+
+    def test_worst_case_tie_blocks_a_clinch_and_ignores_points_for(self):
+        # Team 1 has the most points for. A loss still ties two teams for the last spot,
+        # and the worst ordering of that tie drops team 1 to 3rd.
+        high = {1: power_rec(5, pf=1000), 2: power_rec(5, pf=100), 3: power_rec(5, pf=100), 4: power_rec(0, pf=50)}
+        low = {1: power_rec(5, pf=1), 2: power_rec(5, pf=100), 3: power_rec(5, pf=100), 4: power_rec(0, pf=50)}
+        games = [(1, 4), (2, 3)]
+        hi = power.playoff_clinch(high, [1, 2, 3, 4], games, 2, 1, 1)
+        lo = power.playoff_clinch(low, [1, 2, 3, 4], games, 2, 1, 1)
+        self.assertEqual(hi, lo)
+        self.assertFalse(hi[1]["clinch"])
+        self.assertFalse(hi[1]["elim"])
+        self.assertEqual(hi[1]["best_rank"], 1)
+        self.assertEqual(hi[1]["worst_rank"], 3)
+        self.assertEqual(hi[1]["scenario"], "In with 1 win")
+        self.assertEqual(hi[1]["bye_scenario"], "Needs 1 win plus tiebreak help")
+        self.assertTrue(hi[4]["elim"])
+        self.assertEqual(hi[4]["scenario"], "")
+
+    def test_tiebreak_only_path_is_named(self):
+        # One win leaves team 4 tied for the last spot in every such outcome, and never clear of it.
+        rec = {1: power_rec(5), 2: power_rec(5), 3: power_rec(5), 4: power_rec(4)}
+        out = power.playoff_clinch(rec, [1, 2, 3, 4], [(1, 2), (3, 4)], 2, 1, 1)
+        self.assertFalse(out[4]["clinch"])
+        self.assertFalse(out[4]["elim"])
+        self.assertEqual(out[4]["scenario"], "Needs 1 win plus tiebreak help")
+
+    def test_two_wins_can_be_guaranteed_or_need_help(self):
+        # Team 1 must win both. Half of those outcomes get them in: help, not a lot of it.
+        half = {1: power_rec(2), 2: power_rec(4), 3: power_rec(4), 4: power_rec(2)}
+        out = power.playoff_clinch(half, [1, 2, 3, 4], [(1, 4), (1, 4), (2, 3), (2, 3)], 2, 1, 2)
+        self.assertEqual(out[1]["scenario"], "Needs 2 wins plus help")
+        self.assertFalse(out[1]["clinch"])
+        self.assertFalse(out[1]["elim"])
+        # One of four win-out outcomes works, so the help is a lot.
+        lots = {1: power_rec(3), 2: power_rec(5), 3: power_rec(5), 4: power_rec(5)}
+        out = power.playoff_clinch(lots, [1, 2, 3, 4], [(1, 2), (1, 3), (2, 4), (3, 4)], 2, 1, 2)
+        self.assertEqual(out[1]["scenario"], "Needs to win out and lots of help")
+        self.assertEqual(out[1]["best_rank"], 2)
+        self.assertGreater(out[1]["worst_rank"], 2)
+
+    def test_in_with_two_wins_requires_the_sweep(self):
+        # Beating both opponents leaves team 1 tied for the bye at worst. One win can leave two teams ahead.
+        rec = {1: power_rec(4), 2: power_rec(5), 3: power_rec(3), 4: power_rec(3)}
+        out = power.playoff_clinch(rec, [1, 2, 3, 4], [(1, 2), (1, 3), (2, 4), (3, 4)], 2, 1, 2)
+        self.assertEqual(out[1]["scenario"], "In with 2 wins")
+        self.assertFalse(out[1]["clinch"])
+        self.assertGreater(out[1]["worst_rank"], 2)
+
+    def test_three_weeks_left_skips_the_enumeration(self):
+        rec = {1: power_rec(9), 2: power_rec(0), 3: power_rec(0), 4: power_rec(0)}
+        out = power.playoff_clinch(rec, [1, 2, 3, 4], [(1, 2)], 2, 1, 3)
+        self.assertFalse(any(v["clinch"] or v["elim"] or v["scenario"] for v in out.values()))
+        self.assertIsNone(out[1]["best_rank"])
+
+    def test_finished_season_uses_points_for_then_points_against(self):
+        rec = {
+            1: power_rec(5, pf=100, pa=10),
+            2: power_rec(5, pf=100, pa=20),
+            3: power_rec(5, pf=90, pa=99),
+            4: power_rec(4, pf=200, pa=1),
+        }
+        out = power.playoff_clinch(rec, [1, 2, 3, 4], [], 2, 1, 0)
+        self.assertEqual(out[2]["best_rank"], 1)  # same wins and points for, more points against
+        self.assertEqual(out[1]["best_rank"], 2)
+        self.assertTrue(out[2]["bye_clinch"])
+        self.assertTrue(out[1]["clinch"])
+        self.assertFalse(out[1]["bye_clinch"])
+        self.assertTrue(out[3]["elim"])
+        self.assertTrue(out[4]["elim"])
+
+
+def power_rec(w=0, l=0, t=0, pf=0.0, pa=0.0):
+    return dict(w=w, l=l, t=t, pf=pf, pa=pa)
+
+
 class LuckMath(unittest.TestCase):
     def setUp(self):
         self.scores = {1: {1: 10.0, 2: 5.0, 3: 8.0, 4: 7.0}, 2: {1: 3.0, 2: 6.0, 3: 9.0, 4: 4.0}}
