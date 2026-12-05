@@ -336,7 +336,7 @@ def stake_odds(draws, rec, rids, pairs, nplay, cur):
 
 def _blank_clinch(rids):
     return {r: dict(clinch=False, elim=False, bye_clinch=False, bye_elim=False,
-                    scenario="", bye_scenario="", best_rank=None, worst_rank=None) for r in rids}
+                    scenario="", bye_scenario="", out_if="", best_rank=None, worst_rank=None) for r in rids}
 
 
 def _win_phrase(n, tail):
@@ -381,6 +381,50 @@ def _scenario(n_out, n_worst, n_best):
     return "Needs " + _win_phrase(N, " plus help")
 
 
+def _loss_words(n, games):
+    """'lose 1', 'lose 2', or 'lose out' when every remaining game is a loss."""
+    if n == games:
+        return "lose out"
+    if n == 1:
+        return "lose 1"
+    return "lose %d" % n
+
+
+def _out_if(n_out, n_worst, n_best):
+    """Fewest losses that can miss the playoffs, and whether that miss needs more than the losses.
+
+    A miss is a worst-case rank outside the spots (this team loses every points-for tie).
+    A strict miss is outside even if this team wins every tie. n_*[k] counts outcomes with
+    exactly k wins. Clinched and eliminated are named outright.
+    """
+    G = len(n_out) - 1
+    if all(n_worst[k] == n_out[k] for k in range(G + 1)) and sum(n_out) > 0:
+        return "Clinched"
+    if sum(n_best) == 0:
+        return "Eliminated"
+    L = next(L for L in range(0, G + 1) if n_out[G - L] > n_worst[G - L])
+    k = G - L
+    strict = n_out[k] - n_best[k] > 0
+    tie_only = not strict
+    safe = n_worst[k] > 0
+    if L == 0:
+        if tie_only and not safe:
+            return "Out unless they win out and win tiebreaks"
+        if tie_only:
+            return "Out if they win out and lose tiebreaks"
+        if not safe:
+            return "Out unless they win out and get help"
+        return "Out if they win out and get no help"
+    words = _loss_words(L, G)
+    if n_best[k] == 0:
+        return "Out if they " + words
+    if tie_only and L == G:
+        return "Out only if they lose out and lose tiebreaks"
+    if tie_only:
+        return "Out if they " + words + " and lose tiebreaks"
+    return "Out if they " + words + " and get no help"
+
+
 def playoff_clinch(rec, rids, matchups, nplay, nbye, weeks_left):
     """Exact clinch and elimination from the real remaining matchups.
 
@@ -408,8 +452,17 @@ def playoff_clinch(rec, rids, matchups, nplay, nbye, weeks_left):
             bye_scenario = ""
             if nbye and not bye_clinch and not bye_elim and n_out:
                 bye_scenario = _scenario(n_out[r], n_worst_bye[r], n_best_bye[r])
+            if n_out:
+                out_if = _out_if(n_out[r], n_worst_po[r], n_best_po[r])
+            elif clinch:
+                out_if = "Clinched"
+            elif elim:
+                out_if = "Eliminated"
+            else:
+                out_if = ""
             out[r] = dict(clinch=clinch, elim=elim, bye_clinch=bye_clinch, bye_elim=bye_elim,
-                          scenario=scenario, bye_scenario=bye_scenario, best_rank=best[r], worst_rank=worst[r])
+                          scenario=scenario, bye_scenario=bye_scenario, out_if=out_if,
+                          best_rank=best[r], worst_rank=worst[r])
         return out
 
     if not matchups:
@@ -755,7 +808,7 @@ def main(lg, sims=10000):
                          pwins=round(wins_sum[r] / sims, 2), games=reg_end,
                          playoff=round(po, 1), first=round(seedc[r][0] / sims * 100, 1), bye=round(sum(seedc[r][:nbye]) / sims * 100, 1),
                          clinch=clin[r]["clinch"], elim=clin[r]["elim"], bye_clinch=clin[r]["bye_clinch"], bye_elim=clin[r]["bye_elim"],
-                         scenario=clin[r]["scenario"], bye_scenario=clin[r]["bye_scenario"],
+                         scenario=clin[r]["scenario"], bye_scenario=clin[r]["bye_scenario"], out_if=clin[r]["out_if"],
                          best_rank=clin[r]["best_rank"], worst_rank=clin[r]["worst_rank"],
                          final=round(final[r] / sims * 100, 1),
                          po_neutral=round(sum(nseed[r]) / sims * 100, 1), first_neutral=round(nseed[r][0] / sims * 100, 1), title=round(title[r] / sims * 100, 1),

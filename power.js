@@ -18,14 +18,14 @@ function ptTime(iso){try{return new Intl.DateTimeFormat("en-US",{timeZone:"Ameri
 /* exact clinch flags from tools/power.py; the percentage beside them is still the simulation */
 function spotOf(t,k){var bye=k==="bye";return{clin:!!(bye?t.bye_clinch:t.clinch),elim:!!(bye?t.bye_elim:t.elim),v:+(bye?t.bye:t.playoff)||0,scen:bye?t.bye_scenario:t.scenario}}
 function spotText(t,k,precise){var f=spotOf(t,k),v=f.v,s;
-if(f.elim)return "Eliminated";
+if(f.elim)return "\u2717 Eliminated";
 if(!(v>0)||Math.round(v*10)/10===0)s="<0.1%";
 else if(v>=99.95)s=f.clin?"100%":">99.9%";
 else if(!precise&&!f.clin&&Math.round(v)>=100)s=pc(v);
 else s=precise?pc(v):(v>0&&v<0.5?"<1%":Math.round(v)+"%");
 return f.clin?s+" \u2713":s}
 function spotHTML(t,k,precise){var f=spotOf(t,k);
-if(f.elim)return '<span class="elim" title="No remaining result gets them in">Eliminated</span>';
+if(f.elim)return '<span class="elim" title="Mathematically eliminated">\u2717 Eliminated</span>';
 var s=spotText(t,k,precise).replace(/[<>]/g,function(c){return c==="<"? "&lt;":"&gt;"});
 if(f.clin)s=s.replace(" \u2713",' <span class="ck" title="'+(k==="bye"?"Bye clinched (guaranteed bye)":"Clinched (guaranteed spot)")+'">\u2713</span>');
 return s}
@@ -56,7 +56,7 @@ function recAt(rid,h){if(h.week<=0)return "";var a=RC[rid],w=h.live?LAST:Math.mi
 var recNote=LAST<D.cur?'Records are through week '+LAST+' (week '+D.cur+' in progress).':'Records are through week '+LAST+'.';
 var order=T.slice().sort(function(a,b){return b.playoff-a.playoff||b.bye-a.bye}),ci={},cd={};order.forEach(function(t,i){ci[t.rid]=COL[i%COL.length];cd[t.rid]=DASH[i%DASH.length]});
 function svg(k,mob,cp){/* mobile: two-line end labels (name, then record and odds) so they stay readable without eating the plot width */
-var W=mob?400:cp?1200:1000,Ht=mob?(cp?460:500):cp?330:430,fs=mob?12:14,lw=mob?156:280,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb,gap=Math.round(fs*(mob?2.45:1.4));
+var W=mob?400:cp?1200:1000,Ht=mob?(cp?460:500):cp?330:430,fs=mob?12:14,lw=mob?176:304,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb,gap=Math.round(fs*(mob?2.45:1.4));
 function X(i){return ml+cw*i/(n-1)}function Y(v){return mt+ch*(1-v/100)}
 var g='<svg class="oc oc-'+k+'" viewBox="0 0 '+W+' '+Ht+'" style="font-size:'+fs+'px" role="img" aria-label="'+(k==="po"?"Playoff":"Bye")+' odds by week">';
 [0,25,50,75,100].forEach(function(v){g+='<line class="gl" x1="'+ml+'" x2="'+(W-mr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text class="ax" x="'+(ml-6)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+v+'%</text>'});
@@ -73,7 +73,7 @@ var elim=(k==="po"&&t.elim)||(k==="bye"&&t.bye_elim);
 var tip=esc(t.name)+' ('+recNow(t)+')';
 if(k==="po"&&t.clinch)tip+=". Clinched (guaranteed spot)";
 else if(k==="bye"&&t.bye_clinch)tip+=". Bye clinched (guaranteed bye)";
-else if(elim)tip+=". Eliminated";
+else if(elim)tip+=". Mathematically eliminated";
 else if(k==="po"&&t.scenario)tip+=". "+esc(t.scenario);
 else if(k==="bye"&&t.bye_scenario)tip+=". "+esc(t.bye_scenario);
 g+='<path class="ld" d="M'+(xe+5)+' '+l.y0.toFixed(1)+'L'+(lx-4)+' '+l.y.toFixed(1)+'"/><text class="lb" x="'+lx+'" y="'+(l.y+fs*(mob?-0.15:0.36)).toFixed(1)+'">'+esc(mob?shortM(t.name):short(t.name))+(mob?'<tspan class="l2" x="'+lx+'" dy="1.15em">':' ')+'<tspan class="rc">('+recNow(t)+')</tspan> <tspan class="lv'+(elim?' elim':'')+'">'+esc(spotText(t,k,false))+'</tspan>'+(mob?'</tspan>':'')+'<title>'+tip+'</title></text></g>'});
@@ -97,7 +97,7 @@ if(NB)h.push('<div class="seg"><button type="button" aria-pressed="true" onclick
 h.push('<div class="ocw" data-key="'+esc(KEY)+'" data-m="'+isMob()+'" data-c="'+(cp?1:0)+'">'+OB[KEY](isMob(),cp)+'</div><div class="ol">');
 order.forEach(function(t){h.push('<button type="button" data-r="'+t.rid+'" onclick="powerFocus(this,'+t.rid+')"><span class="top"><svg width="26" height="8"><line x1="1" y1="4" x2="25" y2="4" stroke="'+ci[t.rid]+'" stroke-width="4"'+(cd[t.rid]?' stroke-dasharray="7 3"':'')+'/></svg><span class="nm">'+esc(short(t.name))+'</span><span class="rc">('+recNow(t)+')</span><b class="v-po'+(t.elim?' elim':'')+'">'+spotHTML(t,"po",false)+'</b><b class="v-bye'+(t.bye_elim?' elim':'')+'">'+spotHTML(t,"bye",false)+'</b></span>'+spotLine(t,"po")+spotLine(t,"bye")+'</button>')});
 var anySpot=T.some(function(t){return t.clinch||t.elim||t.bye_clinch||t.bye_elim||t.scenario||t.bye_scenario});
-h.push('</div>'+(anySpot?'<p class="lgnd">\u2713 Clinched (guaranteed spot). A bye check is a guaranteed bye. Eliminated means no remaining result gets them in. The line under a team is what still has to happen.</p>':'')+meth+'</section>')
+h.push('</div>'+(anySpot?'<p class="lgnd"><span class="ck">\u2713</span> Clinched (guaranteed spot). <span class="elim">\u2717</span> Mathematically eliminated. A bye check is a guaranteed bye, and a bye \u2717 means that bye is out of reach. The line under a team is what still has to happen.</p>':'')+meth+'</section>')
 return h.join("")}
 window.buildPowerOdds=function(D,opt){return D?oddsChart(D,opt):""};
 /* Ben's (podcast co-host) rankings, keyed by Sleeper roster_id: Best League only */
@@ -152,6 +152,22 @@ h.push('<p class="asof">Snapshot as of '+esc(ptTime(D.asof))+'.'+(window.PODCAST
 
 /* ---- odds through the season first (chart, toggle, legend, then how the odds are built) */
 h.push(oddsChart(D));
+
+/* ---- exact playoff picture, one row per team in the current standing */
+h.push((function(){
+ var on=T.some(function(t){return t.clinch||t.elim||t.bye_clinch||t.scenario||t.out_if});
+ if(!on) return "";
+ var rows=T.slice().sort(function(a,b){var aw=a.w+.5*(a.t||0),bw=b.w+.5*(b.t||0);return bw-aw||(b.pf||0)-(a.pf||0)||(b.pa||0)-(a.pa||0)||a.rid-b.rid});
+ function foe(t){var g=(t.left||[]).filter(function(x){return x.week===D.cur})[0];return g&&by[g.opp]?esc(by[g.opp].name):""}
+ var wk=rows.some(foe);
+ function status(t){if(t.bye_clinch)return "Bye clinched";if(t.clinch)return "Clinched";if(t.elim)return '<span class="elim">Eliminated</span>';return "Alive"}
+ function make(t){if(t.clinch)return "Clinched";if(t.elim)return "\u2014";return t.scenario?esc(t.scenario):"\u2014"}
+ function miss(t){if(t.out_if)return esc(t.out_if);if(t.clinch)return "Clinched";if(t.elim)return "Eliminated";return "\u2014"}
+ var cap=D.cur<=D.reg_end?"Weeks "+D.cur+"\u2013"+D.reg_end+" are not decided yet, including this week. A tie on wins can still go either way, because points for can change.":"The regular season is over, so the standing is final.";
+ var s='<section class="pic"><h2>Playoff picture</h2><p class="cap">'+cap+'</p><div class="scroll"><table><thead><tr><th>Seed</th><th>Team</th><th>Playoff %</th><th>Status</th><th>To make playoffs</th><th>Out if</th>'+(wk?"<th>This week</th>":"")+'</tr></thead><tbody>';
+ rows.forEach(function(t,i){s+='<tr><td>'+(i+1)+'</td><td>'+esc(t.name)+' ('+rec(t.w,t.l,t.t)+')</td><td class="po">'+spotHTML(t,"po",true)+'</td><td>'+status(t)+'</td><td class="pic">'+make(t)+'</td><td class="pic">'+miss(t)+'</td>'+(wk?"<td>"+(foe(t)||"\u2014")+"</td>":"")+"</tr>"});
+ return s+'</tbody></table></div><p class="lgnd"><span class="ck">\u2713</span> Clinched (guaranteed spot). <span class="elim">\u2717</span> Mathematically eliminated. Bye clinched has the bye locked up too. Alive is everyone else. Out if is the fewest losses that can miss, and it names tiebreaks or other results when the miss needs them.</p></section>';
+})());
 
 /* ---- headlines */
 var top=T[0],byAp=T.slice().sort(function(a,b){return b.ap-a.ap}),bySos=T.slice().sort(function(a,b){return a.sos-b.sos});

@@ -79,6 +79,9 @@ class Clinch(unittest.TestCase):
         self.assertTrue(out[1]["clinch"])
         self.assertTrue(out[1]["bye_clinch"])
         self.assertEqual(out[1]["scenario"], "")
+        self.assertEqual(out[1]["out_if"], "Clinched")
+        self.assertEqual(out[2]["out_if"], "Eliminated")
+        self.assertEqual(out[3]["out_if"], "Out if they lose out")
         self.assertEqual(out[1]["best_rank"], 1)
         self.assertEqual(out[1]["worst_rank"], 1)
         self.assertTrue(out[2]["elim"])
@@ -100,6 +103,7 @@ class Clinch(unittest.TestCase):
         self.assertEqual(hi[1]["best_rank"], 1)
         self.assertEqual(hi[1]["worst_rank"], 3)
         self.assertEqual(hi[1]["scenario"], "In with 1 win")
+        self.assertEqual(hi[1]["out_if"], "Out only if they lose out and lose tiebreaks")
         self.assertEqual(hi[1]["bye_scenario"], "Needs 1 win plus tiebreak help")
         self.assertTrue(hi[4]["elim"])
         self.assertEqual(hi[4]["scenario"], "")
@@ -111,18 +115,21 @@ class Clinch(unittest.TestCase):
         self.assertFalse(out[4]["clinch"])
         self.assertFalse(out[4]["elim"])
         self.assertEqual(out[4]["scenario"], "Needs 1 win plus tiebreak help")
+        self.assertEqual(out[4]["out_if"], "Out unless they win out and win tiebreaks")
 
     def test_two_wins_can_be_guaranteed_or_need_help(self):
         # Team 1 must win both. Half of those outcomes get them in: help, not a lot of it.
         half = {1: power_rec(2), 2: power_rec(4), 3: power_rec(4), 4: power_rec(2)}
         out = power.playoff_clinch(half, [1, 2, 3, 4], [(1, 4), (1, 4), (2, 3), (2, 3)], 2, 1, 2)
         self.assertEqual(out[1]["scenario"], "Needs 2 wins plus help")
+        self.assertEqual(out[1]["out_if"], "Out unless they win out and get help")
         self.assertFalse(out[1]["clinch"])
         self.assertFalse(out[1]["elim"])
         # One of four win-out outcomes works, so the help is a lot.
         lots = {1: power_rec(3), 2: power_rec(5), 3: power_rec(5), 4: power_rec(5)}
         out = power.playoff_clinch(lots, [1, 2, 3, 4], [(1, 2), (1, 3), (2, 4), (3, 4)], 2, 1, 2)
         self.assertEqual(out[1]["scenario"], "Needs to win out and lots of help")
+        self.assertEqual(out[1]["out_if"], "Out unless they win out and get help")
         self.assertEqual(out[1]["best_rank"], 2)
         self.assertGreater(out[1]["worst_rank"], 2)
 
@@ -131,13 +138,14 @@ class Clinch(unittest.TestCase):
         rec = {1: power_rec(4), 2: power_rec(5), 3: power_rec(3), 4: power_rec(3)}
         out = power.playoff_clinch(rec, [1, 2, 3, 4], [(1, 2), (1, 3), (2, 4), (3, 4)], 2, 1, 2)
         self.assertEqual(out[1]["scenario"], "In with 2 wins")
+        self.assertEqual(out[1]["out_if"], "Out if they lose 1 and lose tiebreaks")
         self.assertFalse(out[1]["clinch"])
         self.assertGreater(out[1]["worst_rank"], 2)
 
     def test_three_weeks_left_skips_the_enumeration(self):
         rec = {1: power_rec(9), 2: power_rec(0), 3: power_rec(0), 4: power_rec(0)}
         out = power.playoff_clinch(rec, [1, 2, 3, 4], [(1, 2)], 2, 1, 3)
-        self.assertFalse(any(v["clinch"] or v["elim"] or v["scenario"] for v in out.values()))
+        self.assertFalse(any(v["clinch"] or v["elim"] or v["scenario"] or v["out_if"] for v in out.values()))
         self.assertIsNone(out[1]["best_rank"])
 
     def test_finished_season_uses_points_for_then_points_against(self):
@@ -155,6 +163,19 @@ class Clinch(unittest.TestCase):
         self.assertFalse(out[1]["bye_clinch"])
         self.assertTrue(out[3]["elim"])
         self.assertTrue(out[4]["elim"])
+        self.assertEqual(out[2]["out_if"], "Clinched")
+        self.assertEqual(out[4]["out_if"], "Eliminated")
+
+    def test_one_loss_can_miss_only_with_other_results(self):
+        # Team 3 is safe if it wins both. One loss is fatal only in some of the other results.
+        rec = {1: power_rec(5), 2: power_rec(5), 3: power_rec(4), 4: power_rec(3)}
+        out = power.playoff_clinch(rec, [1, 2, 3, 4], [(1, 4), (1, 4), (2, 3), (2, 3)], 2, 1, 2)
+        self.assertEqual(out[3]["scenario"], "In with 2 wins")
+        self.assertEqual(out[3]["out_if"], "Out if they lose 1 and get no help")
+        # One loss is enough on its own: every such outcome is out even if tiebreaks go their way.
+        alone = {1: power_rec(3), 2: power_rec(4), 3: power_rec(4), 4: power_rec(3)}
+        out = power.playoff_clinch(alone, [1, 2, 3, 4], [(1, 2), (1, 2), (3, 4), (3, 4)], 2, 1, 2)
+        self.assertEqual(out[1]["out_if"], "Out if they lose 1")
 
 
 def power_rec(w=0, l=0, t=0, pf=0.0, pa=0.0):

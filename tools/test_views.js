@@ -82,6 +82,7 @@ if (!luckHtml.includes("Bench points") || !luckHtml.includes("210.5") || !luckHt
 if (luckHtml.includes("(you)") || luckHtml.includes('class="you"') || luckHtml.includes("kfelder")) fail("luck page highlighted Kyle");
 if (luckHtml.includes("Odds through")) fail("luck page picked up the odds chart");
 if (html.includes("guaranteed spot") || html.includes("Eliminated")) fail("early-season page showed a clinch legend");
+if (html.includes("Playoff picture")) fail("picture showed before the enumeration");
 if (!html.includes("70.0%")) fail("playoff percent missing");
 
 const decided = power.buildPower(Object.assign({}, base, {
@@ -93,14 +94,20 @@ const decided = power.buildPower(Object.assign({}, base, {
 }));
 if (!decided.includes("\u2713") || !decided.includes('title="Clinched (guaranteed spot)"')) fail("clinched check missing");
 if (!decided.includes('title="Bye clinched (guaranteed bye)"')) fail("bye clinch tooltip missing");
-if (!decided.includes('class="elim" title="No remaining result gets them in">Eliminated') || decided.includes(">0.0%")) fail("eliminated team still shows 0.0%");
+if (!decided.includes('class="elim" title="Mathematically eliminated">\u2717 Eliminated') || decided.includes(">0.0%")) fail("eliminated team still shows 0.0%");
+if (!decided.includes("\u2717 Eliminated")) fail("eliminated mark missing");
 if (!decided.includes("The line under a team is what still has to happen.")) fail("legend missing");
 if (decided.includes("(you)") || decided.includes("kfelder")) fail("clinch view highlighted a user");
+var pic = decided.slice(decided.indexOf("Playoff picture"), decided.indexOf("The headlines"));
+if (pic.indexOf("Playoff picture") < 0 || decided.indexOf("Odds through the season") > decided.indexOf("Playoff picture")) fail("picture is not after the odds");
+if (!pic.includes("<td>1</td><td>Free Aaron (6-2)</td>")) fail("picture is not in standing order");
+if (!pic.includes("Bye clinched") || !pic.includes("Out if") || !pic.includes("\u2717 Eliminated")) fail("picture columns missing");
+if (pic.indexOf("Free Aaron (6-2)") > pic.indexOf("Cooked (4-4)")) fail("leader is not the first row");
 
 const alive = power.buildPower(Object.assign({}, base, {
   cur: 13, reg_end: 14, last: 12,
   teams: [
-    team(1, "Free Aaron", { playoff: 99.6, bye: 40, clinch: false, bye_clinch: false, elim: false, bye_elim: false, scenario: "In with 1 win", bye_scenario: "" }),
+    team(1, "Free Aaron", { playoff: 99.6, bye: 40, clinch: false, bye_clinch: false, elim: false, bye_elim: false, scenario: "In with 1 win", bye_scenario: "", out_if: "Out if they lose 1 and get no help" }),
     team(2, "Cooked", { playoff: 0, bye: 0.04, clinch: false, bye_clinch: false, elim: false, bye_elim: false, scenario: "Needs 1 win plus help", bye_scenario: "Needs to win out and lots of help" }),
   ],
 }));
@@ -108,7 +115,8 @@ if (!alive.includes("99.6%")) fail("table lost the one-decimal playoff percent")
 if (alive.includes("&gt;99.9%") || alive.includes(">99.9%") || alive.includes("100% \u2713") || alive.includes(">100%</tspan>")) fail("99.6% was shown as locked");
 if (alive.includes('title="Clinched (guaranteed spot)"')) fail("a non-clinched team got a check");
 if (!alive.includes("&lt;0.1%") && !alive.includes("<0.1%")) fail("live 0% team was not shown as <0.1%");
-if (alive.includes(">0.0%") || alive.includes('class="elim"')) fail("live team was shown as 0.0% or eliminated");
+if (alive.includes(">0.0%") || alive.includes("\u2717 Eliminated")) fail("live team was shown as 0.0% or eliminated");
 if (!alive.includes("In with 1 win") || !alive.includes("Needs 1 win plus help")) fail("scenario line missing");
+if (!alive.includes("Out if they lose 1 and get no help") || !alive.includes(">Alive<")) fail("picture missed the alive row");
 if (!alive.includes("Needs to win out and lots of help")) fail("bye scenario missing");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch");

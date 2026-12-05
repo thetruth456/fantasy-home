@@ -173,8 +173,11 @@ td.tw{white-space:normal;min-width:190px;max-width:360px}.inj{color:var(--mut);f
 .ol .top{display:flex;align-items:center;gap:7px;width:100%;min-width:0}
 @media(max-width:600px){.ol{grid-template-columns:1fr}}
 .ol .sc{flex:1 0 100%;padding-left:33px;color:var(--mut);font-size:11px;font-weight:500;line-height:1.25}
-.ol button b.elim,.elim{color:var(--mut);font-weight:500}
-.oc .lv.elim{fill:var(--mut)}
+.ol button b.elim,.elim{color:#9a4038;font-weight:600}
+.oc .lv.elim{fill:#9a4038}
+.lgnd .ck{font-weight:700}
 .odds .lgnd{color:var(--mut);font-size:12px;margin:8px 0 0}
 td.po{white-space:normal;min-width:8.2rem}
 td.po .sc{display:block;max-width:12rem;color:var(--mut);font-size:11px;font-weight:500;line-height:1.25;margin-top:2px}
+td.pic{white-space:normal;min-width:9rem;max-width:16rem;line-height:1.35}
+section.pic .lgnd{color:var(--mut);font-size:12px;margin:8px 0 0}
