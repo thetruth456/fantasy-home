@@ -6,9 +6,12 @@ whether that run rewrites the weekly reports. The same clock, with its own
 staleness check, is reported to the workflow as GITHUB_OUTPUT keys
 `reports` and `rankings` so the workflow can regenerate power rankings and luck.
 
-Outside the Saturday-Sunday game window, a file set refreshes when its newest
-commit is missing, older than about 20 hours, or not on today's Pacific date.
-The hour of the run is not part of that decision.
+Inside the game-day window (Thursday 5:00-9:00 PM, Saturday 1:00 PM through
+Sunday 11:30 PM, Monday 5:00-9:30 PM, Pacific) a run always refreshes.
+Outside it, a file set refreshes when its newest commit is missing, older
+than about 20 hours, or not on today's Pacific date. The hour of the run is
+not part of that outside-window decision. The previous hourly window was
+Saturday 1:00 PM PT through Sunday 10:59 AM PT only (tools/gameday.py).
 
 Environment:
   FORCE=true       skip the time gate and always write (the "Refresh everything" button sets this)
@@ -30,6 +33,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
+import gameday  # noqa: E402
 import keepers  # noqa: E402
 import seal  # noqa: E402
 import sources as S  # noqa: E402
@@ -59,9 +63,15 @@ STALE_AFTER = dt.timedelta(hours=20)
 
 
 def in_hourly_window(now_pt):
-    """Saturday 1:00 PM PT through Sunday 10:59 AM PT (the 10:00 PT run is the last one; cron may start it a bit late)."""
-    wd, h = now_pt.weekday(), now_pt.hour
-    return (wd == 5 and h >= 13) or (wd == 6 and h <= 10)
+    """Game-day hourly window. See gameday.in_gameday_window.
+
+    Thursday 5:00 PM-9:00 PM PT, Saturday 1:00 PM through Sunday 11:30 PM PT,
+    Monday 5:00 PM-9:30 PM PT. Previous window, for an easy revert (Saturday
+    1:00 PM PT through Sunday 10:59 AM PT only):
+
+        return gameday.legacy_weekend_window(now_pt)
+    """
+    return gameday.in_gameday_window(now_pt)
 
 
 def _as_pt(when):
@@ -75,17 +85,21 @@ def _as_pt(when):
 def should_run(now_pt, force, last_commit=None):
     """Whether this invocation should write.
 
-    Saturday 1:00 PM PT through Sunday 10:59 AM PT stays hourly. Outside that
-    window, refresh when the newest commit touching this file set is missing,
-    older than about 20 hours, or not on today's Pacific date. The hour of the
-    run is not a gate. GitHub's cron often lands around 3 AM PT; the old rule
-    that waited for the first run at or after 9 AM never fired on those days,
-    so weekday reports stayed stale.
+    The game-day window stays hourly: Thursday 5:00 PM-9:00 PM PT, Saturday
+    1:00 PM through Sunday 11:30 PM PT, and Monday 5:00 PM-9:30 PM PT. Outside
+    that window, refresh when the newest commit touching this file set is
+    missing, older than about 20 hours, or not on today's Pacific date. The
+    hour of the run is not a gate. GitHub's cron often lands around 3 AM PT;
+    the old rule that waited for the first run at or after 9 AM never fired
+    on those days, so weekday reports stayed stale.
 
-    Saturday morning and Sunday afternoon stay outside the hourly window, so
-    they use this same staleness check and do not become a second hourly
-    window. FORCE skips both checks. last_commit is ignored inside the hourly
-    window.
+    Saturday morning, Sunday after 11:30 PM, and Monday outside 5:00-9:30 PM
+    stay outside the hourly window, so they use this same staleness check.
+    FORCE skips both checks. last_commit is ignored inside the hourly window.
+
+    Previous hourly window, for an easy revert: Saturday 1:00 PM PT through
+    Sunday 10:59 AM PT (gameday.legacy_weekend_window). Sunday afternoon was
+    not hourly under that rule.
 
     Previous daily gate, kept here so it can be reverted without archaeology.
     Restore the hour check and pass committed_today from committed_on()
@@ -100,7 +114,7 @@ def should_run(now_pt, force, last_commit=None):
     if force:
         return True, "forced"
     if in_hourly_window(now_pt):
-        return True, "inside the Sat 1 PM - Sun 10 AM PT hourly window"
+        return True, "inside the game-day hourly window"
     when = _as_pt(last_commit)
     if when is None:
         return True, "no commit on this file set yet"

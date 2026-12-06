@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
+import gameday  # noqa: E402
 import keepers  # noqa: E402
 import leagues  # noqa: E402
 import seal  # noqa: E402
@@ -1030,15 +1031,30 @@ class ScheduleGate(unittest.TestCase):
         self.assertTrue(update.should_run(_pt(2026, 11, 21, 23, 0), False, _pt(2026, 11, 21, 22, 0))[0])
         self.assertTrue(update.should_run(_pt(2026, 11, 22, 0, 0), False, _pt(2026, 11, 21, 23, 0))[0])
         self.assertTrue(update.should_run(_pt(2026, 11, 22, 10, 59), False, _pt(2026, 11, 22, 10, 0))[0])
-        self.assertTrue(update.should_run(_pt(2026, 11, 22, 11, 0), False, None)[0])
+        # Sunday 11:00 AM used to be the first hour outside the hourly window.
+        # The game-day window now runs through Sunday 11:30 PM.
+        ok, why = update.should_run(_pt(2026, 11, 22, 11, 0), False, _pt(2026, 11, 22, 10, 30))
+        self.assertTrue(ok)
+        self.assertIn("hourly window", why)
         sunday_afternoon = _pt(2026, 11, 22, 15, 0)
-        self.assertFalse(update.should_run(sunday_afternoon, False, sunday_afternoon - dt.timedelta(hours=1))[0])
+        ok, why = update.should_run(sunday_afternoon, False, sunday_afternoon - dt.timedelta(hours=1))
+        self.assertTrue(ok)
+        self.assertIn("hourly window", why)
+        sunday_late = _pt(2026, 11, 22, 23, 31)
+        self.assertFalse(update.should_run(sunday_late, False, sunday_late - dt.timedelta(hours=1))[0])
         # Monday before 9 AM used to be a hard skip. It refreshes when yesterday is the last commit.
+        # Monday morning is outside the MNF window, so a fresh same-day commit still skips.
         monday_early = _pt(2026, 11, 23, 8, 0)
-        self.assertTrue(update.should_run(monday_early, False, _pt(2026, 11, 22, 15, 0))[0])
+        ok, why = update.should_run(monday_early, False, _pt(2026, 11, 22, 15, 0))
+        self.assertTrue(ok)
+        self.assertNotIn("hourly window", why)
         self.assertTrue(update.should_run(_pt(2026, 11, 23, 9, 30), False, None)[0])
+        self.assertFalse(update.should_run(_pt(2026, 11, 23, 9, 30), False, _pt(2026, 11, 23, 8, 30))[0])
         monday_evening = _pt(2026, 11, 23, 18, 0)
-        self.assertFalse(update.should_run(monday_evening, False, monday_evening - dt.timedelta(hours=1))[0])
+        ok, why = update.should_run(monday_evening, False, monday_evening - dt.timedelta(hours=1))
+        self.assertTrue(ok)
+        self.assertIn("hourly window", why)
+        self.assertFalse(update.should_run(_pt(2026, 11, 23, 21, 31), False, _pt(2026, 11, 23, 21, 0))[0])
 
     def test_committed_on_uses_the_pacific_date(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1176,6 +1192,208 @@ class ScheduleGate(unittest.TestCase):
         for line in (ROOT / "tools" / "update.py").read_text().splitlines():
             if "log(" in line and "PASSWORD" in line:
                 self.fail(line)
+
+
+class GameDayWindow(unittest.TestCase):
+    def test_legacy_window_is_saturday_afternoon_through_sunday_morning(self):
+        # Previous hourly window, kept so the extension can be reverted.
+        sat_before = _pt(2026, 11, 21, 12, 59)
+        sat_start = _pt(2026, 11, 21, 13, 0)
+        sun_last = _pt(2026, 11, 22, 10, 59)
+        sun_eleven = _pt(2026, 11, 22, 11, 0)
+        self.assertEqual(sat_start.weekday(), 5)
+        self.assertEqual(sun_eleven.weekday(), 6)
+        self.assertFalse(gameday.legacy_weekend_window(sat_before))
+        self.assertTrue(gameday.legacy_weekend_window(sat_start))
+        self.assertTrue(gameday.legacy_weekend_window(sun_last))
+        self.assertFalse(gameday.legacy_weekend_window(sun_eleven))
+        thu_night = _pt(2026, 11, 19, 18, 0)
+        mon_night = _pt(2026, 11, 23, 18, 0)
+        self.assertEqual(thu_night.weekday(), 3)
+        self.assertEqual(mon_night.weekday(), 0)
+        self.assertFalse(gameday.legacy_weekend_window(thu_night))
+        self.assertFalse(gameday.legacy_weekend_window(mon_night))
+
+    def test_window_covers_the_old_one_and_prime_time(self):
+        # Old Saturday 1:00 PM through Sunday 10:59 AM stays inside.
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 21, 13, 0)))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 22, 10, 59)))
+        self.assertEqual(update.in_hourly_window(_pt(2026, 11, 21, 23, 0)),
+                         gameday.in_gameday_window(_pt(2026, 11, 21, 23, 0)))
+        # Saturday before 1:00 PM and Friday stay on the staleness gate.
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 11, 21, 12, 59)))
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 11, 20, 18, 0)))
+        # Sunday extends through 11:30 PM for the afternoon slate and SNF.
+        self.assertFalse(gameday.legacy_weekend_window(_pt(2026, 11, 22, 15, 0)))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 22, 11, 0)))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 22, 17, 20)))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 22, 21, 30)))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 22, 23, 30)))
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 11, 22, 23, 31)))
+        # Thursday 5:00 PM-9:00 PM. Dec 3 2026 is the Thursday before Dec 6.
+        thu = _pt(2026, 12, 3, 17, 0)
+        self.assertEqual(thu.weekday(), 3)
+        self.assertEqual(thu.tzname(), "PST")
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 3, 16, 59)))
+        self.assertTrue(gameday.in_gameday_window(thu))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 12, 3, 21, 0)))
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 3, 21, 1)))
+        # Monday 5:00 PM-9:30 PM.
+        mon = _pt(2026, 12, 7, 17, 0)
+        self.assertEqual(mon.weekday(), 0)
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 7, 16, 59)))
+        self.assertTrue(gameday.in_gameday_window(mon))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 12, 7, 21, 30)))
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 7, 21, 31)))
+        # Wednesday is outside.
+        self.assertEqual(_pt(2026, 12, 2, 18, 0).weekday(), 2)
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 2, 18, 0)))
+
+    def test_sunday_dec_6_2026_morning_is_inside(self):
+        # Kickoff morning: Sunday Dec 6 2026 ~9:20 AM PT, games at 10 AM, 1:05/1:25, SNF 5:20.
+        now = _pt(2026, 12, 6, 9, 20)
+        self.assertEqual(now.weekday(), 6)
+        self.assertTrue(gameday.in_gameday_window(now))
+        for hour, minute in ((10, 0), (13, 5), (13, 25), (17, 20), (21, 30), (23, 30)):
+            self.assertTrue(gameday.in_gameday_window(_pt(2026, 12, 6, hour, minute)))
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 6, 23, 31)))
+
+    def test_dst_uses_the_pacific_clock(self):
+        day = dt.date(2026, 7, 1)
+        while day.weekday() != 3:
+            day += dt.timedelta(days=1)
+        kick = dt.datetime(day.year, day.month, day.day, 17, 0, tzinfo=gameday.PT)
+        self.assertEqual(kick.tzname(), "PDT")
+        self.assertTrue(gameday.in_gameday_window(kick))
+        self.assertFalse(gameday.in_gameday_window(kick - dt.timedelta(minutes=1)))
+        # 5:00 PM PDT is midnight UTC the next day. The window follows the PT clock.
+        as_utc = kick.astimezone(dt.timezone.utc)
+        self.assertEqual(as_utc.hour, 0)
+        self.assertTrue(gameday.in_gameday_window(as_utc.astimezone(gameday.PT)))
+
+    def test_should_run_uses_the_extended_window(self):
+        thu = _pt(2026, 12, 3, 18, 0)
+        recent = thu - dt.timedelta(hours=1)
+        ok, why = update.should_run(thu, False, recent)
+        self.assertTrue(ok)
+        self.assertEqual(why, "inside the game-day hourly window")
+        early = _pt(2026, 12, 3, 16, 0)
+        self.assertFalse(update.should_run(early, False, early - dt.timedelta(hours=1))[0])
+        ok, why = update.should_run(early, True, recent)
+        self.assertTrue(ok)
+        self.assertEqual(why, "forced")
+
+    def test_handoff_and_sleep(self):
+        job = dt.datetime(2026, 12, 6, 18, 0, tzinfo=dt.timezone.utc)
+        self.assertEqual(gameday.BUDGET_SECONDS, 5 * 3600 + 30 * 60)
+        self.assertEqual(gameday.INTERVAL_SECONDS, 3600)
+        self.assertLessEqual(gameday.BUDGET_SECONDS, 6 * 3600 - 15 * 60)
+        self.assertFalse(gameday.handoff_due(job, job + dt.timedelta(hours=4, minutes=44)))
+        self.assertTrue(gameday.handoff_due(job, job + dt.timedelta(hours=4, minutes=45)))
+        self.assertTrue(gameday.handoff_due(job, job + dt.timedelta(hours=5, minutes=30)))
+        refresh = job + dt.timedelta(minutes=0)
+        self.assertEqual(gameday.sleep_seconds(refresh, job + dt.timedelta(minutes=10)), 50 * 60)
+        self.assertEqual(gameday.sleep_seconds(refresh, job + dt.timedelta(minutes=60)), 0)
+        self.assertEqual(gameday.sleep_seconds(refresh, job + dt.timedelta(minutes=75)), 0)
+        # A refresh that started at 4:00 can sleep until 5:00, which is still under 5:30.
+        # At 5:00 there is not enough reserve left to start another refresh.
+        started = job + dt.timedelta(hours=4)
+        now = job + dt.timedelta(hours=4, minutes=10)
+        self.assertFalse(gameday.sleep_crosses_budget(job, started, now))
+        self.assertTrue(gameday.handoff_due(job, job + dt.timedelta(hours=5)))
+        # A refresh that started at 4:40 would sleep until 5:40, past the 5:30 cap.
+        late = job + dt.timedelta(hours=4, minutes=40)
+        self.assertTrue(gameday.sleep_crosses_budget(job, late, job + dt.timedelta(hours=4, minutes=50)))
+
+    def test_cli_window_and_cadence(self):
+        def run(args, **extra):
+            env = os.environ.copy()
+            env.pop("FH_REPORT_PASSWORD", None)
+            env.update(extra)
+            return subprocess.run([sys.executable, str(ROOT / "tools" / "gameday.py"), *args],
+                                  cwd=str(ROOT), env=env, capture_output=True, text=True)
+
+        # Sunday Dec 6 2026 9:20 AM PST.
+        inside = run(["inside"], FH_NOW="2026-12-06T17:20:00Z")
+        self.assertEqual(inside.returncode, 0, inside.stderr)
+        self.assertIn("inside", inside.stdout)
+        self.assertNotIn("FH_REPORT_PASSWORD", inside.stdout)
+        outside = run(["inside"], FH_NOW="2026-12-04T18:00:00Z")  # Friday 10:00 AM PST
+        self.assertEqual(outside.returncode, 1, outside.stderr)
+        self.assertIn("outside", outside.stdout)
+        job = "2026-12-06T18:00:00Z"
+        due = run(["handoff-due"], FH_NOW="2026-12-06T22:45:00Z", FH_JOB_START=job)
+        self.assertEqual(due.returncode, 0, due.stderr)
+        self.assertIn("due", due.stdout)
+        not_due = run(["handoff-due"], FH_NOW="2026-12-06T22:00:00Z", FH_JOB_START=job)
+        self.assertEqual(not_due.returncode, 1, not_due.stderr)
+        slept = run(["sleep-seconds"], FH_NOW="2026-12-06T18:10:00Z", FH_REFRESH_START=job)
+        self.assertEqual(slept.returncode, 0, slept.stderr)
+        self.assertEqual(slept.stdout.strip(), "3000")
+        missing = run(["handoff-due"], FH_NOW="2026-12-06T18:10:00Z")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("FH_JOB_START", missing.stderr)
+        self.assertNotIn("FH_REPORT_PASSWORD", missing.stderr)
+
+    def test_loop_files_do_not_print_the_password_or_force_push(self):
+        paths = (
+            "tools/gameday.py",
+            "tools/gameday_cycle.sh",
+            "tools/gameday_loop.sh",
+            "tools/gameday_gate.sh",
+            "tools/gameday_race.sh",
+            "tools/gameday_kickstart.sh",
+            "tools/gameday_active.sh",
+            ".github/workflows/gameday-loop.yml",
+            ".github/workflows/update.yml",
+        )
+        for rel in paths:
+            text = (ROOT / rel).read_text()
+            self.assertNotIn('echo "$FH_REPORT_PASSWORD"', text, rel)
+            self.assertNotIn("echo $FH_REPORT_PASSWORD", text, rel)
+            self.assertNotIn("printenv FH_REPORT_PASSWORD", text, rel)
+            self.assertNotIn("tools/lock.json", text, rel)
+            self.assertNotIn("tools/power_cal.json", text, rel)
+            self.assertNotIn("FH_POWER_TAU0", text, rel)
+            for line in text.splitlines():
+                if line.strip().startswith("#"):
+                    continue
+                if "git push" in line:
+                    self.assertNotIn("--force", line, rel)
+                    self.assertNotIn("--force-with-lease", line, rel)
+                    self.assertNotRegex(line, r"git push\s+-f\b", rel)
+        cycle = (ROOT / "tools" / "gameday_cycle.sh").read_text()
+        self.assertIn("git pull --rebase -X theirs", cycle)
+        self.assertIn("No data change, nothing to commit.", cycle)
+        self.assertIn("python3 tools/seal.py verify", cycle)
+        self.assertLess(cycle.find("python3 tools/podcast.py --league all"), cycle.find("python3 tools/power.py --league all"))
+        self.assertIn("export FORCE=false", cycle)
+        self.assertNotIn("FH_REPORT_PASSWORD", cycle)
+        workflow = (ROOT / ".github/workflows/gameday-loop.yml").read_text()
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn('cron: "17 * * * *"', workflow)
+        self.assertIn('cron: "47 14 * * *"', workflow)
+        self.assertIn('cron: "47 20 * * *"', workflow)
+        self.assertIn(".github/workflows/gameday-loop.yml", workflow)
+        self.assertIn("branches: [main]", workflow)
+        self.assertIn("group: gameday-loop", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
+        self.assertNotIn("cancel-in-progress: true", workflow)
+        self.assertIn("actions: write", workflow)
+        self.assertIn("contents: write", workflow)
+        self.assertIn("FH_REPORT_PASSWORD: ${{ secrets.FH_REPORT_PASSWORD }}", workflow)
+        self.assertIn("timeout-minutes: 360", workflow)
+        self.assertIn("bash tools/gameday_cycle.sh", workflow)
+        self.assertIn("bash tools/gameday_loop.sh", workflow)
+        self.assertIn("handoff", workflow)
+        update_yml = (ROOT / ".github/workflows/update.yml").read_text()
+        self.assertIn("bash tools/gameday_kickstart.sh", update_yml)
+        self.assertIn("github.event_name == 'schedule'", update_yml)
+        self.assertIn("workflow_dispatch:", update_yml)
+        self.assertIn('cron: "17 * * * *"', update_yml)
+        rankings = (ROOT / ".github/workflows/rankings.yml").read_text()
+        self.assertIn("workflow_dispatch:", rankings)
+        self.assertNotIn("gameday", rankings)
 
 
 class RankingsRefresh(unittest.TestCase):

@@ -1,0 +1,130 @@
+name: Game-day refresh loop
+
+# Self-sustaining hourly refresh during NFL game windows. GitHub's cron is not
+# the clock: on Dec 5-6 2026, update.yml's "17 * * * *" plus "47 14 * * *" and
+# "47 20 * * *" fired only twice in about 10 hours (07:31Z and 17:08Z).
+# This job refreshes, sleeps until 60 minutes after that refresh started, and
+# repeats. Before ~5h30m of job runtime it dispatches a new run of itself and
+# exits. workflow_dispatch from GITHUB_TOKEN is allowed; pushes made with
+# GITHUB_TOKEN do not need to re-trigger this file. Outside the window it exits.
+#
+# Previous hourly behavior, kept as the backup in update.yml and in
+# tools/gameday.py legacy_weekend_window, so it can be reverted:
+#   Saturday 1:00 PM PT through Sunday 10:59 AM PT was the only hourly window.
+#   Any other run refreshed a file set when its newest commit was missing,
+#   older than ~20 hours, or not on today's Pacific date. Thursday night,
+#   Sunday after 10:59 AM, and Monday night were not hourly.
+#
+# Window (America/Los_Angeles), inclusive to the minute:
+#   Thursday 5:00 PM - 9:00 PM          TNF
+#   Saturday 1:00 PM - Sunday 11:30 PM  Saturday games, Sunday slate, SNF
+#                                       (SNF ends around 9:30 PM; 11:30 PM
+#                                       covers a long game)
+#   Monday 5:00 PM - 9:30 PM            MNF
+#
+# One loop job at a time: concurrency group gameday-loop, cancel-in-progress
+# false. The gate uses a separate short group so a kickstart can see that a
+# loop is already active and exit without sitting in the loop queue for hours.
+# This does not share update.yml's fantasy-data-update group or rankings.yml's
+# fantasy-rankings-refresh group, so the manual Refresh buttons are not stuck
+# behind a multi-hour job. Concurrent pushes retry with pull --rebase and
+# never force-push.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/gameday-loop.yml"
+  schedule:
+    - cron: "17 * * * *"
+    - cron: "47 14 * * *"
+    - cron: "47 20 * * *"
+  workflow_dispatch:
+    inputs:
+      handoff:
+        description: "Continuation dispatched by a running loop"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: write
+  pages: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: gameday-loop-gate
+      cancel-in-progress: false
+    outputs:
+      proceed: ${{ steps.decide.outputs.proceed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the loop only inside the window, and only if one is not already running
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF: ${{ github.event_name == 'workflow_dispatch' && (inputs.handoff == true || inputs.handoff == 'true') && 'true' || 'false' }}
+        run: bash tools/gameday_gate.sh
+
+  loop:
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: gameday-loop
+      cancel-in-progress: false
+    steps:
+      - name: Note job start
+        run: date +%s > "$RUNNER_TEMP/gameday-job-start"
+
+      - uses: actions/checkout@v4
+        with:
+          # update.py reads commit dates for the staleness gate. Inside the
+          # game window that gate is hourly either way; a full history still
+          # matches update.yml.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r tools/requirements.txt
+
+      - name: Today's date (cache key)
+        id: day
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Sleeper players dump (about 10 MB, one new copy per day)
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: players-${{ steps.day.outputs.d }}
+          restore-keys: players-
+
+      - name: Exit if this kickstart lost the race
+        id: race
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF: ${{ github.event_name == 'workflow_dispatch' && (inputs.handoff == true || inputs.handoff == 'true') && 'true' || 'false' }}
+        run: bash tools/gameday_race.sh
+
+      - name: Hourly refresh
+        id: refresh
+        if: steps.race.outputs.skip != 'true'
+        env:
+          # Never printed. The game-day window is the gate, so this is not forced:
+          # unchanged weekly reports are not rewritten just to bump timestamps.
+          FH_REPORT_PASSWORD: ${{ secrets.FH_REPORT_PASSWORD }}
+        run: timeout 40m bash tools/gameday_cycle.sh
+
+      - name: Keep refreshing through the game window
+        if: steps.race.outputs.skip != 'true' && (success() || failure())
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FH_REPORT_PASSWORD: ${{ secrets.FH_REPORT_PASSWORD }}
+        run: bash tools/gameday_loop.sh

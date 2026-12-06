@@ -4,7 +4,7 @@ Static site (plain HTML/CSS/JS, no build step, no external resources) at https:/
 
 ## How the data stays current
 
-A GitHub Action (`.github/workflows/update.yml`) runs `python tools/update.py` on a GitHub-hosted runner, rewrites the four `*-report.js` data files, and on the same gate regenerates the eight power and luck snapshots. It commits each set to `main` only when that set changed. Public-repo runners are free, so this costs nothing.
+A GitHub Action runs `python tools/update.py` on a GitHub-hosted runner, rewrites the four `*-report.js` data files, and on the same gate regenerates the eight power and luck snapshots. It commits each set to `main` only when that set changed. During NFL game windows the hourly clock is `.github/workflows/gameday-loop.yml` (the runner loops; it does not wait for GitHub to fire cron). `.github/workflows/update.yml` remains the backup cron and the Refresh everything button. Public-repo runners are free, so this costs nothing.
 
 | What | Source | Where it ends up |
 | --- | --- | --- |
@@ -23,13 +23,21 @@ The pages hold no week-specific text: `report-core.js` fills the title, as-of li
 
 ### Schedule and gate
 
-The workflow cron is `17 * * * *` (every hour, at minute 17 UTC), plus two fallbacks GitHub can still fire when it drops the hourly event (`47 14 * * *` and `47 20 * * *`, about 6:47 AM and 12:47 PM PT in winter), plus manual `workflow_dispatch`. `tools/update.py` converts the time to `America/Los_Angeles` and decides:
+Hourly refreshes during NFL game windows come from `.github/workflows/gameday-loop.yml`. GitHub's cron is not reliable enough to be that clock. The loop refreshes, sleeps until 60 minutes after that refresh started, and repeats. Before the job reaches 5 hours 30 minutes it dispatches a fresh run of itself with `GITHUB_TOKEN` and exits, so the chain continues through the window. Outside the window it exits. A push to `main` that changes the workflow file, `workflow_dispatch`, and the backup crons below all kick it off. A kickstart exits immediately when a loop is already running. Only one loop job runs (`concurrency` group `gameday-loop`, `cancel-in-progress: false`).
 
-* Saturday 1:00 PM PT through Sunday 10:59 AM PT: run (hourly). Reports and power/luck both run.
-* Any other hour: refresh a file set when the newest commit that touched it (the four `*-report.js` files, or the eight power/luck files, checked separately) is missing, older than about 20 hours, or not on today's Pacific date. A weekday therefore refreshes on the first cron tick of that Pacific date, including a run around 3 AM PT. A same-day commit newer than about 20 hours skips, so Saturday morning and Sunday afternoon do not turn into a second hourly window. The hour of the run is not part of the decision.
-* `FORCE=true` (the workflow's `force` input, which the site button sets) skips the gate.
+The game window is Pacific time (`America/Los_Angeles`), inclusive to the minute:
 
-Power rankings and luck (`tools/podcast.py --league all`, then `tools/power.py --league all`) run in this same workflow when their own gate says yes. The job timeout is 40 minutes. The Refresh button on those tabs still dispatches `.github/workflows/rankings.yml` on its own.
+* Thursday 5:00 PM–9:00 PM (Thursday Night Football).
+* Saturday 1:00 PM through Sunday 11:30 PM (Saturday games, the Sunday slate, and Sunday Night Football). SNF ends around 9:30 PM; 11:30 PM leaves room for a long game. This keeps the old Saturday 1:00 PM start and Sunday morning, and extends the rest of Sunday.
+* Monday 5:00 PM–9:30 PM (Monday Night Football).
+
+`tools/update.py` uses that same window. Inside it, every run rewrites weekly reports and power/luck. Outside it, a file set refreshes when the newest commit that touched it (the four `*-report.js` files, or the eight power/luck files, checked separately) is missing, older than about 20 hours, or not on today's Pacific date. A weekday therefore refreshes on the first run of that Pacific date, including a run around 3 AM PT. A same-day commit newer than about 20 hours skips. Saturday morning, Sunday after 11:30 PM, and Monday outside the night game stay on that staleness check. The hour of the run is not part of that decision.
+
+Previous hourly window, for a revert: Saturday 1:00 PM PT through Sunday 10:59 AM PT only (`legacy_weekend_window` in `tools/gameday.py`). Thursday, Sunday afternoon and night, and Monday night were not hourly.
+
+`.github/workflows/update.yml` still has cron `17 * * * *` (every hour at minute 17 UTC) plus `47 14 * * *` and `47 20 * * *` (about 6:47 AM and 12:47 PM PT in winter), and manual `workflow_dispatch`. Those runs still refresh on the gate above. A scheduled run inside the window also kickstarts the loop if it is not already going. `FORCE=true` (the workflow's `force` input, which the site button sets) skips the gate. The Refresh everything button still dispatches `update.yml`. The Refresh button on Power Rankings and Luck still dispatches `.github/workflows/rankings.yml`.
+
+Power rankings and luck (`tools/podcast.py --league all`, then `tools/power.py --league all`) run when their own gate says yes. The update.yml job timeout is 40 minutes. The loop hands off before 6 hours.
 
 Because the gate uses local Pacific time, the Nov 1 DST change needs no edit. If nothing but timestamps would change, the weekly report is not rewritten and not committed (unless forced). Power and luck snapshots include an as-of time, so a run that regenerates them commits when that time changes.
 

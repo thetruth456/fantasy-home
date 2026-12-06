@@ -1,10 +1,14 @@
 name: Update fantasy data
 
 # tools/update.py decides whether a run is worth a refresh:
-#   Saturday 1:00 PM PT through Sunday 10:59 AM PT -> every hour (reports and power/luck)
+#   game window (Thu 5:00-9:00 PM, Sat 1:00 PM-Sun 11:30 PM, Mon 5:00-9:30 PM PT)
+#                                                      -> every hour (reports and power/luck)
 #   any other run                                  -> refresh a file set when its newest
 #                                                     commit is missing, older than ~20 hours,
 #                                                     or not on today's Pacific date
+# The hourly clock during that window is .github/workflows/gameday-loop.yml.
+# These crons stay as backups. A scheduled run inside the window also kickstarts
+# that loop when one is not already running. The manual Refresh buttons are unchanged.
 # The check is separate for weekly reports and for power/luck, so a report commit
 # already on today's PT date does not block a missing rankings refresh.
 # The hour of the run is not a gate. GitHub's cron often lands around 3 AM PT, and
@@ -12,6 +16,8 @@ name: Update fantasy data
 # Previous daily gate, for an easy revert: any other run at or after 9:00 AM PT
 # refreshed once per Pacific date, and a run before 9:00 AM PT outside the
 # weekend window did nothing (see the comment in tools/update.py should_run).
+# Previous hourly window, for an easy revert: Saturday 1:00 PM PT through
+# Sunday 10:59 AM PT only (tools/gameday.py legacy_weekend_window).
 # The gate uses America/Los_Angeles, so the DST change needs no edit here.
 # "Run workflow" (or the site's Refresh everything button) sets force=true and skips the gate.
 on:
@@ -32,6 +38,7 @@ on:
         default: true
 
 permissions:
+  actions: write
   contents: write
   pages: write
 
@@ -51,6 +58,16 @@ jobs:
           # The once-per-date gate reads today's commits. A depth-1 checkout would
           # hide an earlier commit from the same Pacific date.
           fetch-depth: 0
+
+      - name: Kickstart the game-day loop
+        # Backup cron. The loop's own schedule is the same expression; whichever
+        # one GitHub actually fires can start the loop. Outside the window, and
+        # when a loop is already active, the script exits without dispatching.
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/gameday_kickstart.sh
 
       - uses: actions/setup-python@v5
         with:
