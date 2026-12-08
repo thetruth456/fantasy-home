@@ -166,6 +166,37 @@ class Clinch(unittest.TestCase):
         self.assertEqual(out[2]["out_if"], "Clinched")
         self.assertEqual(out[4]["out_if"], "Eliminated")
 
+    def test_a_stale_seven_team_bracket_keeps_the_seed_chart(self):
+        # Sleeper still has last week's 7th-place roster in the 7 seed. The chart
+        # is 4v5 (plays the bye), 2v7, and 3v6, which is what this bracket was
+        # when those rosters really were seeds 1 through 7.
+        raw = [
+            {"m": 1, "r": 1, "t1": 14, "t2": 11},
+            {"m": 2, "r": 1, "t1": 5, "t2": 1},
+            {"m": 3, "r": 1, "t1": 4, "t2": 3},
+            {"m": 4, "r": 2, "t1": 6, "t2_from": {"w": 1}},
+            {"m": 5, "r": 2, "t1_from": {"w": 2}, "t2_from": {"w": 3}},
+            {"m": 6, "r": 2, "t1_from": {"l": 2}, "t2_from": {"l": 3}},
+            {"p": 1, "m": 7, "r": 3, "t1_from": {"w": 4}, "t2_from": {"w": 5}},
+        ]
+        out = power.seven_team_chart(raw)
+        by = {x["m"]: x for x in out.values()}
+        self.assertEqual(by[1]["a"], ("s", 4))
+        self.assertEqual(by[1]["b"], ("s", 5))
+        self.assertEqual(by[2]["a"], ("s", 2))
+        self.assertEqual(by[2]["b"], ("s", 7))
+        self.assertEqual(by[3]["a"], ("s", 3))
+        self.assertEqual(by[3]["b"], ("s", 6))
+        self.assertEqual(by[4]["a"], ("s", 1))
+        self.assertEqual(by[4]["b"], ("w", 1))
+        self.assertEqual(by[5]["a"], ("w", 2))
+        self.assertEqual(by[5]["b"], ("w", 3))
+        self.assertEqual(by[7]["a"], ("w", 4))
+        self.assertEqual(by[7]["b"], ("w", 5))
+        self.assertTrue(by[7]["final"])
+        self.assertFalse(by[1]["final"])
+        self.assertIsNone(power.seven_team_chart([{"p": 1, "m": 1, "r": 1, "t1": 1, "t2": 2}]))
+
     def test_a_finished_matchup_is_added_and_then_dropped_from_the_rest(self):
         # Week 13 final: 107.58 beats 106.86, so a 7-5 team goes to 7-6 and the
         # points for include that game. The head-to-head is no longer remaining.

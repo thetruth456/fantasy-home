@@ -540,6 +540,84 @@ def playoff_clinch(rec, rids, matchups, nplay, nbye, weeks_left):
     return pack(best, worst, n_out, n_wp, n_bp, n_wb, n_bb)
 
 
+def _slot(x, n):
+    """One side of a Sleeper bracket game: a roster id, or the winner of an earlier match."""
+    f = x.get("t%d_from" % n)
+    if f and "w" in f:
+        return ("w", f["w"])
+    if x.get("t%d" % n) and not f:
+        return ("t", x["t%d" % n])
+    return None
+
+
+def seven_team_chart(B):
+    """Seed chart for Sleeper's 7-team winners bracket, ignoring the roster ids in it.
+
+    Shape: one bye (seed 1) plays the winner of 4v5; 2v7 and 3v6 play, and those
+    winners meet. Sleeper writes the current occupants into the slots and does not
+    refresh them when the week finishes, so a team that just fell to 8th still
+    occupies the 7 seed. The match numbers and which side is which stay as Sleeper
+    has them. Returns None when the bracket is not this shape.
+    """
+    by = {x["m"]: x for x in B or []}
+    fin = [x for x in B or [] if x.get("p") == 1]
+    if len(fin) != 1:
+        return None
+    final = fin[0]
+    a, b = _slot(final, 1), _slot(final, 2)
+    if not a or not b or a[0] != "w" or b[0] != "w":
+        return None
+
+    def kids(x):
+        return _slot(x, 1), _slot(x, 2)
+
+    def bye_match(x):
+        k = kids(x)
+        return bool(k[0] and k[1] and sorted(s[0] for s in k) == ["t", "w"])
+
+    def pair_match(x):
+        k = kids(x)
+        return bool(k[0] and k[1] and k[0][0] == "w" and k[1][0] == "w")
+
+    left, right = by.get(a[1]), by.get(b[1])
+    if not left or not right:
+        return None
+    if bye_match(left) and pair_match(right):
+        bye_m, pair_m = left, right
+    elif bye_match(right) and pair_match(left):
+        bye_m, pair_m = right, left
+    else:
+        return None
+    bk = kids(bye_m)
+    play_id = bk[0][1] if bk[0][0] == "w" else bk[1][1]
+    play = by.get(play_id)
+    pk = kids(pair_m)
+    others = [by.get(pk[0][1]), by.get(pk[1][1])]
+    if not play or any(x is None for x in others):
+        return None
+    others.sort(key=lambda x: x["m"])
+    for m in [play] + others:
+        k = kids(m)
+        if not k[0] or not k[1] or k[0][0] != "t" or k[1][0] != "t":
+            return None
+
+    def box(x, a_, b_):
+        return dict(m=x["m"], r=x["r"], a=a_, b=b_, final=x.get("p") == 1)
+
+    out = {
+        play["m"]: box(play, ("s", 4), ("s", 5)),
+        others[0]["m"]: box(others[0], ("s", 2), ("s", 7)),
+        others[1]["m"]: box(others[1], ("s", 3), ("s", 6)),
+        pair_m["m"]: box(pair_m, ("w", pk[0][1]), ("w", pk[1][1])),
+        final["m"]: box(final, ("w", a[1]), ("w", b[1])),
+    }
+    if bk[0][0] == "t":
+        out[bye_m["m"]] = box(bye_m, ("s", 1), ("w", play["m"]))
+    else:
+        out[bye_m["m"]] = box(bye_m, ("w", play["m"]), ("s", 1))
+    return out
+
+
 def bracket(league_id, order, nplay):
     """Sleeper's winners bracket as seed-based matches on the path to the title.
     order = current standings (roster ids, best first; Sleeper fills its bracket from the same standings).
@@ -550,11 +628,12 @@ def bracket(league_id, order, nplay):
     fin = [x for x in B if x.get("p") == 1]
 
     def side(x, n):
-        if x.get("t%d_from" % n):
-            f = x["t%d_from" % n]
-            return ("w", f["w"]) if "w" in f else None
-        t = x.get("t%d" % n)
-        return ("s", seed[t]) if t in seed else None
+        s = _slot(x, n)
+        if not s:
+            return None
+        if s[0] == "w":
+            return s
+        return ("s", seed[s[1]]) if s[1] in seed else None
     out, need = {}, [fin[0]["m"]] if fin else []
     while need:
         m = need.pop()
@@ -567,12 +646,17 @@ def bracket(league_id, order, nplay):
         need += [s[1] for s in (a, b) if s[0] == "w"]
     seeds = sorted(s[1] for x in (out or {}).values() for s in (x["a"], x["b"]) if s[0] == "s")
     if not out or seeds != list(range(1, nplay + 1)):
-        if nplay != 6:
+        chart = seven_team_chart(B) if nplay == 7 else None
+        if chart:
+            S.log("winners bracket is behind the standings: using the 7-team seed chart")
+            out = chart
+        elif nplay == 6:
+            S.log("winners bracket not filled in yet: using the standard 6-team bracket")
+            out = {1: dict(m=1, r=1, a=("s", 4), b=("s", 5), final=False), 2: dict(m=2, r=1, a=("s", 3), b=("s", 6), final=False),
+                   3: dict(m=3, r=2, a=("s", 1), b=("w", 1), final=False), 4: dict(m=4, r=2, a=("s", 2), b=("w", 2), final=False),
+                   5: dict(m=5, r=3, a=("w", 3), b=("w", 4), final=True)}
+        else:
             raise SystemExit("could not read the winners bracket from Sleeper")
-        S.log("winners bracket not filled in yet: using the standard 6-team bracket")
-        out = {1: dict(m=1, r=1, a=("s", 4), b=("s", 5), final=False), 2: dict(m=2, r=1, a=("s", 3), b=("s", 6), final=False),
-               3: dict(m=3, r=2, a=("s", 1), b=("w", 1), final=False), 4: dict(m=4, r=2, a=("s", 2), b=("w", 2), final=False),
-               5: dict(m=5, r=3, a=("w", 3), b=("w", 4), final=True)}
     ms = sorted(out.values(), key=lambda x: (x["r"], x["m"]))
     r1 = {s[1] for x in ms if x["r"] == 1 for s in (x["a"], x["b"]) if s[0] == "s"}
     return ms, nplay - len(r1)
