@@ -310,6 +310,129 @@ def _explain_bye(worlds, games, names, me, pf):
     return "Bye with a win in %d of %d other results, some of them on points for." % (n, len(worlds))
 
 
+def _pace(gap):
+    """How unusual a one-week swing of this many points is. Not a clinch."""
+    g = abs(int(gap))
+    if g >= 100:
+        return "an extreme week"
+    if g >= 45:
+        return "a big week"
+    return "a normal week"
+
+
+def _gap_rows(others, me, pf, names):
+    rows = [{"rid": r, "name": names[r], "gap": _gap(pf, me, r)} for r in others]
+    rows.sort(key=lambda row: (row["gap"], row["name"]))
+    return rows
+
+
+def _need(root, opp, names):
+    return {"for": root, "over": opp, "for_name": names[root], "over_name": names[opp]}
+
+
+def _games(winners, games, me, names, flip):
+    """One row per other game. flip roots for the team that did not win in `winners`."""
+    out = []
+    for i, who in sorted(winners.items()):
+        if me in games[i]:
+            continue
+        a, b = games[i]
+        loser = b if who == a else a
+        root, opp = (loser, who) if flip else (who, loser)
+        out.append(_need(root, opp, names))
+    return out
+
+
+def _likelihood(gaps, spots, n):
+    """One honest line. A points gap is never called a clinch."""
+    if not gaps:
+        return ""
+    leads = [g for g in gaps if g["gap"] >= 0]
+    trails = [g for g in gaps if g["gap"] < 0]
+    if spots >= n and leads and len(leads) >= n:
+        close = min(leads, key=lambda g: g["gap"])
+        hard = max(leads, key=lambda g: g["gap"])
+        if close["rid"] == hard["rid"]:
+            return "%s would need about %d points. That takes %s. Not a clinch." % (
+                close["name"], close["gap"], _pace(close["gap"]))
+        return "%s would need about %d (%s). %s would need about %d (%s). All of them have to finish ahead. Not a clinch." % (
+            close["name"], close["gap"], _pace(close["gap"]), hard["name"], hard["gap"], _pace(hard["gap"]))
+    if trails and not leads:
+        t = min(trails, key=lambda g: g["gap"])
+        return "%s is ahead by %d. Catching up takes %s. Not a clinch." % (t["name"], -t["gap"], _pace(t["gap"]))
+    pool = leads or gaps
+    close = min(pool, key=lambda g: abs(g["gap"]))
+    word = "back" if close["gap"] >= 0 else "ahead"
+    pts = abs(close["gap"])
+    return "The closest is %s, %d %s. That takes %s. Not a clinch." % (close["name"], pts, word, _pace(close["gap"]))
+
+
+def _hint(mode, status):
+    if mode == "any" and status == "In":
+        return "Any one avoids the shortest miss"
+    if mode == "any":
+        return "Any one"
+    if mode == "all":
+        return "All of these"
+    return ""
+
+
+def _section(label, worlds, games, names, me, pf):
+    """Structured block for one own-result. The prose in detail stays too."""
+    if not worlds:
+        return None
+    strict = [w for w in worlds if w["kind"] == "out"]
+    pf_worlds = [w for w in worlds if w["kind"] == "pf"]
+    if not strict and not pf_worlds:
+        return dict(label=label, status="Clinched", mode="", hint="", needs=[], gaps=[], note="")
+    if len(strict) == len(worlds):
+        return dict(label=label, status="Out", mode="", hint="", needs=[], gaps=[], note="")
+    common = _conjunction(strict, worlds) if strict else None
+    if common and all(w["kind"] == "out" for w in strict):
+        other = {i: who for i, who in common.items() if me not in games[i]}
+        if other:
+            seen = []
+            for w in worlds:
+                if w["kind"] == "pf":
+                    for r in w["others"]:
+                        if r not in seen:
+                            seen.append(r)
+            gaps = _gap_rows(seen, me, pf, names)
+            return dict(label=label, status="Needs help", mode="any", hint=_hint("any", "Needs help"),
+                        needs=_games(other, games, me, names, True), gaps=gaps,
+                        note=_likelihood(gaps, 1, max(1, len(gaps))))
+    if not strict and pf_worlds:
+        easy = _easiest(pf_worlds)
+        gaps = _gap_rows(easy["others"], me, pf, names)
+        return dict(label=label, status="In", mode="any", hint=_hint("any", "In"),
+                    needs=_games(easy["winners"], games, me, names, True), gaps=gaps,
+                    note=_likelihood(gaps, easy["spots"], len(easy["others"])))
+    poisons = _poison(worlds)
+    if poisons and strict and {id(w) for w in worlds if any(w["winners"].get(i) == who for i, who in poisons)} == {id(w) for w in strict}:
+        winners = {i: who for i, who in poisons}
+        safe = [w for w in worlds if w["kind"] == "pf"]
+        seen = []
+        for w in safe:
+            for r in w["others"]:
+                if r not in seen:
+                    seen.append(r)
+        gaps = _gap_rows(seen, me, pf, names)
+        return dict(label=label, status="Needs help", mode="all", hint=_hint("all", "Needs help"),
+                    needs=_games(winners, games, me, names, True), gaps=gaps,
+                    note=_likelihood(gaps, 1, max(1, len(gaps))))
+    seen = []
+    for w in pf_worlds:
+        for r in w["others"]:
+            if r not in seen:
+                seen.append(r)
+    gaps = _gap_rows(seen, me, pf, names)
+    n_out = len(strict)
+    note = "Outright out in %d of %d other results." % (n_out, len(worlds))
+    if gaps:
+        note += " " + _likelihood(gaps, 1, max(1, len(gaps)))
+    return dict(label=label, status="Needs help", mode="", hint="", needs=[], gaps=gaps, note=note)
+
+
 def _summary(lines):
     if not lines:
         return ""
@@ -336,7 +459,7 @@ def breakdown(rec, rids, matchups, nplay, nbye, names):
     rids = list(rids)
     label = {r: short_name(names.get(r) or r) for r in rids}
     games = [(a, b) for a, b in matchups]
-    blank = {r: dict(summary="", detail=[]) for r in rids}
+    blank = {r: dict(summary="", detail=[], sections=[], root_for=[]) for r in rids}
     if not games or len(games) > 14:
         return blank
     units = {r: 2 * int(rec[r]["w"]) + int(rec[r].get("t") or 0) for r in rids}
@@ -346,16 +469,17 @@ def breakdown(rec, rids, matchups, nplay, nbye, names):
     for me in rids:
         own = [i for i, (a, b) in enumerate(games) if me in (a, b)]
         if not own:
-            out[me] = dict(summary="", detail=[])
+            out[me] = dict(summary="", detail=[], sections=[], root_for=[])
             continue
         g = len(own)
-        lines = []
-        ks = (g, 0) if (multi or g > 1) else (g, 0)
+        lines, sections = [], []
         if g == 1:
-            ks = (1, 0)
-        elif multi or g > 1:
-            ks = (g, 0)
-        for k in ks:
+            ks = ((1, "With a win"), (0, "With a loss"))
+        else:
+            win_label = "Winning both" if g == 2 else "Winning all %d" % g
+            loss_label = "Losing both" if g == 2 else "Losing all %d" % g
+            ks = ((g, win_label), (0, loss_label))
+        for k, sec_label in ks:
             own_wins = set(own[:k])
             worlds = _worlds_for(units, pf, rids, games, me, own_wins, nplay)
             if k == g:
@@ -363,15 +487,42 @@ def breakdown(rec, rids, matchups, nplay, nbye, names):
             else:
                 own_label = "a loss" if g == 1 else ("losing both" if g == 2 else "losing all %d" % g)
             lines.append(_explain_playoff(worlds, games, label, me, pf, own_label, loss=(k == 0)))
+            sections.append(_section(sec_label, worlds, games, label, me, pf))
         if nbye and g == 1 and not multi:
             win_bye = _worlds_for(units, pf, rids, games, me, set(own), nbye)
             loss_bye = _worlds_for(units, pf, rids, games, me, set(), nbye)
             if all(w["kind"] == "in" for w in win_bye) and all(w["kind"] == "in" for w in loss_bye):
                 lines.append("Bye either way.")
+                sections.append(dict(label="Bye", status="Clinched", mode="", hint="", needs=[], gaps=[], note=""))
             else:
                 bye = _explain_bye(win_bye, games, label, me, pf)
                 if bye:
                     lines.append(bye)
+                sections.append(_section("Bye", win_bye, games, label, me, pf))
         detail = [ln for ln in lines if ln]
-        out[me] = dict(summary=_summary(detail), detail=detail)
+        out[me] = dict(summary=_summary(detail), detail=detail, sections=[s for s in sections if s], root_for=[])
     return out
+
+
+def pick_root(me, games_pct, names, limit=4):
+    """Up to `limit` other games, the side that raises `me`'s playoff rate, biggest swing first.
+
+    games_pct is a list of {a, b, po} with po mapping a roster id to a playoff percent.
+    """
+    rows = []
+    for g in games_pct or []:
+        a, b = g["a"], g["b"]
+        if me in (a, b):
+            continue
+        po = g["po"]
+        pa, pb = po[a][me], po[b][me]
+        if abs(pa - pb) < 1:
+            continue
+        fav, dog = (a, b) if pa >= pb else (b, a)
+        rows.append({
+            "for": fav, "over": dog,
+            "for_name": names[fav], "over_name": names[dog],
+            "po": po[fav][me], "other": po[dog][me],
+        })
+    rows.sort(key=lambda row: (-(row["po"] - row["other"]), row["for_name"]))
+    return rows[:limit]

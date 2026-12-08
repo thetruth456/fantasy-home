@@ -201,6 +201,24 @@ class Clinch(unittest.TestCase):
         self.assertIn("Chuba (vs Marshawn)", text)
         self.assertIn("Robbie over Hoosier", text)
         self.assertIn("Buck over Cooked", text)
+        win = out[11]["sections"][0]
+        loss = out[11]["sections"][1]
+        bye = out[11]["sections"][2]
+        self.assertEqual(win["label"], "With a win")
+        self.assertEqual(win["status"], "In")
+        self.assertEqual(win["mode"], "any")
+        self.assertIn({"for": 2, "over": 10, "for_name": "CeeDees", "over_name": "Omarion"}, win["needs"])
+        self.assertEqual([g["gap"] for g in win["gaps"]], [25, 72, 155])
+        self.assertIn("extreme week", win["note"])
+        self.assertIn("Not a clinch", win["note"])
+        self.assertEqual(loss["status"], "Needs help")
+        self.assertEqual(loss["mode"], "any")
+        self.assertEqual(sorted((n["for_name"], n["over_name"]) for n in loss["needs"]),
+                         [("CeeDees", "Omarion"), ("Lil bro", "Jahsif"), ("Marshawn", "Chuba")])
+        self.assertEqual(bye["label"], "Bye")
+        self.assertEqual(bye["mode"], "all")
+        self.assertIn({"for": 3, "over": 4, "for_name": "Robbie", "over_name": "Hoosier"}, bye["needs"])
+        self.assertIn({"for": 8, "over": 6, "for_name": "Buck", "over_name": "Cooked"}, bye["needs"])
         self.assertEqual(out[2]["summary"], "In either way")
         self.assertTrue(out[2]["detail"][-1].startswith("Bye either way"))
         self.assertTrue(out[7]["summary"].startswith("Out even"))
@@ -212,6 +230,21 @@ class Clinch(unittest.TestCase):
             [1, 2, 3, 4], [(1, 2), (1, 2), (3, 4), (3, 4)], 2, 1, {1: "A", 2: "B", 3: "C", 4: "D"})
         self.assertTrue(two[1]["detail"])
         self.assertNotIn("vs", " ".join(two[1]["detail"]))
+        self.assertEqual([s["label"] for s in two[1]["sections"]], ["Winning both", "Losing both"])
+
+    def test_root_for_picks_the_side_that_raises_the_odds(self):
+        import scenarios
+        rids = [1, 2, 3, 4]
+        rec = {r: dict(w=0, l=0, t=0, pf=0.0) for r in rids}
+        draws = [{1: {1: 10.0, 2: 0.0, 3: 8.0, 4: 1.0}}]
+        got = power.root_odds(draws, rec, rids, {1: [(1, 2), (3, 4)]}, 1, 1)
+        names = {1: "A", 2: "B", 3: "C", 4: "D"}
+        # One playoff spot. C is in only when B beats A, because A outscores C.
+        rows = scenarios.pick_root(3, got, names)
+        self.assertEqual(rows[0]["for_name"], "B")
+        self.assertEqual(rows[0]["over_name"], "A")
+        self.assertEqual(rows[0]["po"], 100.0)
+        self.assertEqual(rows[0]["other"], 0.0)
 
     def test_a_stale_seven_team_bracket_keeps_the_seed_chart(self):
         # Sleeper still has last week's 7th-place roster in the 7 seed. The chart

@@ -156,16 +156,38 @@ h.push(oddsChart(D));
 
 /* ---- exact playoff picture, one row per team in the current standing */
 h.push((function(){
- var on=T.some(function(t){return t.clinch||t.elim||t.bye_clinch||t.scenario||t.out_if});
+ var on=T.some(function(t){return t.clinch||t.elim||t.bye_clinch||t.scenario||t.out_if||t.summary||(t.detail&&t.detail.length)||(t.sections&&t.sections.length)});
  if(!on) return "";
  var rows=T.slice().sort(function(a,b){var aw=a.w+.5*(a.t||0),bw=b.w+.5*(b.t||0);return bw-aw||(b.pf||0)-(a.pf||0)||(b.pa||0)-(a.pa||0)||a.rid-b.rid});
  function foe(t){var g=(t.left||[]).filter(function(x){return x.week===D.cur})[0];return g&&by[g.opp]?esc(by[g.opp].name):""}
  var wk=rows.some(foe);
  function status(t){if(t.bye_clinch)return "Bye clinched";if(t.clinch)return "Clinched";if(t.elim)return '<span class="elim">Eliminated</span>';return "Alive"}
+ function chip(st){var c=st==="Clinched"||st==="In"?"success":st==="Out"?"danger":"warning";return '<span class="pill '+c+'">'+esc(st)+'</span>'}
+ function gapsHTML(gaps){if(!gaps||!gaps.length)return "";return '<div class="gaps">'+gaps.map(function(g){var up=g.gap>=0;return '<span class="gap '+(up?"up":"dn")+'">'+(up?"+":"\u2212")+Math.abs(g.gap)+" "+esc(g.name)+'</span>'}).join("")+'</div>'}
+ function pathBody(t){
+  if(t.sections&&t.sections.length){
+   var h="";
+   t.sections.forEach(function(sec){
+    h+='<div class="sec"><div class="sech"><span>'+esc(sec.label)+'</span>'+chip(sec.status)+'</div>';
+    if(sec.hint)h+='<p class="mode">'+esc(sec.hint)+'</p>';
+    if(sec.needs&&sec.needs.length)h+='<ul class="needs">'+sec.needs.map(function(n){return '<li><b>'+esc(n.for_name)+'</b> over '+esc(n.over_name)+'</li>'}).join("")+'</ul>';
+    h+=gapsHTML(sec.gaps);
+    if(sec.note)h+='<p class="like">'+esc(sec.note)+'</p>';
+    h+='</div>';
+   });
+   if(t.root_for&&t.root_for.length){
+    h+='<div class="sec"><div class="sech"><span>Root for</span></div><ul class="needs">'+t.root_for.map(function(r){return '<li><b>'+esc(r.for_name)+'</b> over '+esc(r.over_name)+' <span class="rp">'+pc(r.po)+'</span> <span class="ro">'+pc(r.other)+' if not</span></li>'}).join("")+'</ul></div>';
+   }
+   return '<div class="path">'+h+'</div>';
+  }
+  if(t.detail&&t.detail.length)return '<div class="path">'+t.detail.map(function(s){return "<p>"+esc(s)+"</p>"}).join("")+'</div>';
+  return "";
+ }
  function make(t){
-  if(t.detail&&t.detail.length){
+  var body=pathBody(t);
+  if(body){
    var sum=t.summary||t.scenario||(t.clinch?"Clinched":t.elim?"Eliminated":"Alive");
-   return '<details><summary>'+esc(sum)+'</summary><div class="path">'+t.detail.map(function(s){return "<p>"+esc(s)+"</p>"}).join("")+"</div></details>";
+   return '<details><summary>'+esc(sum)+'</summary>'+body+'</details>';
   }
   if(t.clinch)return "Clinched";if(t.elim)return "\u2014";return t.scenario?esc(t.scenario):"\u2014";
  }

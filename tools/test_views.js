@@ -133,4 +133,27 @@ if (!pathPic.includes("<details>") || !pathPic.includes("<summary>In with a win<
 if (!pathPic.includes("Omarion beats CeeDees") || !pathPic.includes("powerRow")) fail("path detail missing");
 if (pathPic.includes("(you)")) fail("path view highlighted a user");
 if (!pathPic.includes("Needs 1 win plus tiebreak help") && !pathPic.includes("Out if they lose 1")) fail("old scenario fields dropped from the page");
+const scan = power.buildPower(Object.assign({}, base, {
+  cur: 14, reg_end: 14, last: 13,
+  teams: [
+    team(1, "Independent", { playoff: 70, bye: 10, summary: "In with a win",
+      sections: [
+        { label: "With a win", status: "In", mode: "any", hint: "Any one avoids the shortest miss",
+          needs: [{ for: 2, over: 10, for_name: "CeeDees", over_name: "Omarion" }],
+          gaps: [{ rid: 10, name: "Omarion", gap: 25 }, { rid: 9, name: "Chuba", gap: -10 }],
+          note: "Not a clinch." },
+        { label: "With a loss", status: "Needs help", mode: "any", hint: "Any one", needs: [], gaps: [], note: "" },
+        { label: "Bye", status: "Needs help", mode: "all", hint: "All of these",
+          needs: [{ for: 3, over: 4, for_name: "Robbie", over_name: "Hoosier" }], gaps: [], note: "" }
+      ],
+      root_for: [{ for_name: "Robbie", over_name: "Hoosier", po: 71.2, other: 40 }]
+    }),
+    team(2, "Cooked", { playoff: 40 }),
+  ],
+}));
+if (!scan.includes("<b>CeeDees</b> over Omarion")) fail("root team is not marked");
+if (!scan.includes('class="pill success">In') || !scan.includes('class="pill warning">Needs help')) fail("status chip missing");
+if (!scan.includes('class="gap up">+25 Omarion') || !scan.includes('class="gap dn">')) fail("points gap chips missing");
+if (!scan.includes("Not a clinch.") || !scan.includes("Root for") || !scan.includes("71.2%")) fail("likelihood or root percent missing");
+if (scan.includes("(you)") || scan.includes("kfelder")) fail("scan view highlighted a user");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch");

@@ -337,6 +337,68 @@ def stake_odds(draws, rec, rids, pairs, nplay, cur):
     return {r: dict(opp=opp[r], win=round(hit[r][0] / n * 100, 1), loss=round(hit[r][1] / n * 100, 1)) for r in rids if r in opp}
 
 
+def root_odds(draws, rec, rids, pairs, nplay, cur):
+    """Playoff percent for every team if each side of each current-week game is assigned the win.
+
+    Same draws and assignment as stake_odds. Returns a list of {a, b, po} with po[roster]
+    the percent, or None when this week was not simulated.
+    """
+    if not draws or cur not in draws[0]:
+        return None
+    weeks = sorted(w for w in draws[0] if w in pairs)
+    matchups = list(pairs.get(cur) or [])
+    if not matchups:
+        return None
+    n = len(draws)
+    hit = {(a, b): {a: {r: 0 for r in rids}, b: {r: 0 for r in rids}} for a, b in matchups}
+    base_w = {r: rec[r]["w"] + 0.5 * rec[r]["t"] for r in rids}
+    base_f = {r: float(rec[r]["pf"]) for r in rids}
+    for draw in draws:
+        W = dict(base_w)
+        F = dict(base_f)
+        natural = {}
+        for w in weeks:
+            sc = draw[w]
+            for x, y in pairs[w]:
+                sx, sy = sc[x], sc[y]
+                F[x] += sx
+                F[y] += sy
+                if sx > sy:
+                    W[x] += 1
+                    got = x
+                elif sy > sx:
+                    W[y] += 1
+                    got = y
+                else:
+                    W[x] += 0.5
+                    W[y] += 0.5
+                    got = None
+                if w == cur:
+                    natural[(x, y)] = got
+        for (x, y), got in natural.items():
+            if (x, y) not in hit:
+                continue
+            for winner in (x, y):
+                W2 = dict(W)
+                if got is None:
+                    W2[x] -= 0.5
+                    W2[y] -= 0.5
+                else:
+                    W2[got] -= 1
+                W2[winner] += 1
+                made = set(sorted(rids, key=lambda r: (-W2[r], -F[r]))[:nplay])
+                box = hit[(x, y)][winner]
+                for r in made:
+                    box[r] += 1
+    out = []
+    for a, b in matchups:
+        po = {}
+        for side in (a, b):
+            po[side] = {r: round(hit[(a, b)][side][r] / n * 100, 1) for r in rids}
+        out.append(dict(a=a, b=b, po=po))
+    return out
+
+
 def _blank_clinch(rids):
     return {r: dict(clinch=False, elim=False, bye_clinch=False, bye_elim=False,
                     scenario="", bye_scenario="", out_if="", best_rank=None, worst_rank=None) for r in rids}
@@ -937,6 +999,7 @@ def main(lg, sims=10000):
                          clinch=clin[r]["clinch"], elim=clin[r]["elim"], bye_clinch=clin[r]["bye_clinch"], bye_elim=clin[r]["bye_elim"],
                          scenario=clin[r]["scenario"], bye_scenario=clin[r]["bye_scenario"], out_if=clin[r]["out_if"],
                          summary=paths[r]["summary"], detail=paths[r]["detail"],
+                         sections=paths[r]["sections"], root_for=paths[r]["root_for"],
                          best_rank=clin[r]["best_rank"], worst_rank=clin[r]["worst_rank"],
                          final=round(final[r] / sims * 100, 1),
                          po_neutral=round(sum(nseed[r]) / sims * 100, 1), first_neutral=round(nseed[r][0] / sims * 100, 1), title=round(title[r] / sims * 100, 1),
@@ -981,6 +1044,12 @@ def main(lg, sims=10000):
         live_row["st"] = {r: by_r[r]["strength"] for r in rids}
     hist.append(live_row)
     stake = stake_odds(stake_draws, rec, rids, PR, nplay, cur) if cur <= reg_end else None
+    rooted = root_odds(stake_draws, rec, rids, PR, nplay, cur) if cur <= reg_end else None
+    if rooted:
+        short = {r: SC.short_name(team[r]["name"]) for r in rids}
+        by_row = {x["rid"]: x for x in rows}
+        for r in rids:
+            by_row[r]["root_for"] = SC.pick_root(r, rooted, short)
     now = datetime.datetime.now(datetime.timezone.utc)
     def sdesc(x):
         return "seed %d" % x[1] if x[0] == "s" else "W%d" % x[1]

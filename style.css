@@ -179,12 +179,33 @@ td.tw{white-space:normal;min-width:190px;max-width:360px}.inj{color:var(--mut);f
 .odds .lgnd{color:var(--mut);font-size:12px;margin:8px 0 0}
 td.po{white-space:normal;min-width:8.2rem}
 td.po .sc{display:block;max-width:12rem;color:var(--mut);font-size:11px;font-weight:500;line-height:1.25;margin-top:2px}
-td.pic{white-space:normal;min-width:9rem;max-width:22rem;line-height:1.35}
+td.pic{white-space:normal;min-width:11rem;max-width:26rem;line-height:1.35}
 td.pic details summary{cursor:pointer;list-style:none}
 td.pic details summary::-webkit-details-marker{display:none}
 td.pic details summary:after{content:" \25BE";color:var(--mut);font-size:10px}
 td.pic details[open] summary:after{content:" \25B4"}
 td.pic .path p{margin:4px 0 0;font-size:12px;line-height:1.35}
+td.pic .sec{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+td.pic .sec:first-child{margin-top:4px;padding-top:0;border-top:0}
+td.pic .sech{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700}
+td.pic .mode{margin:2px 0 0;color:var(--mut);font-size:11px}
+td.pic ul.needs{margin:4px 0 0;padding-left:16px;font-size:13px;font-weight:500}
+td.pic ul.needs b{font-weight:800}
+td.pic .gaps{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+td.pic .gap{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;white-space:nowrap}
+td.pic .gap.up{color:var(--g);background:var(--gb)}
+td.pic .gap.dn{color:var(--r);background:var(--rb)}
+td.pic .like{color:var(--mut)}
+td.pic .rp{font-weight:800}
+td.pic .ro{color:var(--mut);font-size:11px;font-weight:500;white-space:nowrap}
+section.pic td{vertical-align:top}
 section.pic tr{cursor:pointer}
 section.pic .lgnd{color:var(--mut);font-size:12px;margin:8px 0 0}
-@media(max-width:600px){td.pic{max-width:none}td.pic details summary{padding:8px 0;min-height:44px}}
+@media(max-width:700px){
+ section.pic thead{display:none}
+ section.pic table,section.pic tbody,section.pic tr,section.pic td{display:block;white-space:normal}
+ section.pic tr{padding:8px 10px;border-bottom:1px solid var(--line)}
+ section.pic td{border:0;padding:2px 0}
+ section.pic td.pic{max-width:none;min-width:0}
+ td.pic details summary{padding:8px 0;min-height:44px}
+}
