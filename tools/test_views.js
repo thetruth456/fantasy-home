@@ -119,4 +119,18 @@ if (alive.includes(">0.0%") || alive.includes("\u2717 Eliminated")) fail("live t
 if (!alive.includes("In with 1 win") || !alive.includes("Needs 1 win plus help")) fail("scenario line missing");
 if (!alive.includes("Out if they lose 1 and get no help") || !alive.includes(">Alive<")) fail("picture missed the alive row");
 if (!alive.includes("Needs to win out and lots of help")) fail("bye scenario missing");
+const pathHtml = power.buildPower(Object.assign({}, base, {
+  cur: 14, reg_end: 14, last: 13,
+  teams: [
+    team(1, "Independent", { playoff: 70, bye: 10, clinch: false, bye_clinch: false, elim: false, bye_elim: false,
+      scenario: "Needs 1 win plus tiebreak help", out_if: "Out if they lose 1 and lose tiebreaks",
+      summary: "In with a win", detail: ["In with a win. The shortest miss is if Omarion beats CeeDees.", "If they lose: needs at least one of Omarion (vs CeeDees) to lose."] }),
+    team(2, "Cooked", { playoff: 40, bye: 0, clinch: false, bye_clinch: false, elim: false, bye_elim: false, scenario: "Needs 1 win plus help" }),
+  ],
+}));
+var pathPic = pathHtml.slice(pathHtml.indexOf("Playoff picture"), pathHtml.indexOf("The headlines"));
+if (!pathPic.includes("<details>") || !pathPic.includes("<summary>In with a win</summary>")) fail("path does not expand");
+if (!pathPic.includes("Omarion beats CeeDees") || !pathPic.includes("powerRow")) fail("path detail missing");
+if (pathPic.includes("(you)")) fail("path view highlighted a user");
+if (!pathPic.includes("Needs 1 win plus tiebreak help") && !pathPic.includes("Out if they lose 1")) fail("old scenario fields dropped from the page");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch");

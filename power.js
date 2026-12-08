@@ -162,11 +162,18 @@ h.push((function(){
  function foe(t){var g=(t.left||[]).filter(function(x){return x.week===D.cur})[0];return g&&by[g.opp]?esc(by[g.opp].name):""}
  var wk=rows.some(foe);
  function status(t){if(t.bye_clinch)return "Bye clinched";if(t.clinch)return "Clinched";if(t.elim)return '<span class="elim">Eliminated</span>';return "Alive"}
- function make(t){if(t.clinch)return "Clinched";if(t.elim)return "\u2014";return t.scenario?esc(t.scenario):"\u2014"}
+ function make(t){
+  if(t.detail&&t.detail.length){
+   var sum=t.summary||t.scenario||(t.clinch?"Clinched":t.elim?"Eliminated":"Alive");
+   return '<details><summary>'+esc(sum)+'</summary><div class="path">'+t.detail.map(function(s){return "<p>"+esc(s)+"</p>"}).join("")+"</div></details>";
+  }
+  if(t.clinch)return "Clinched";if(t.elim)return "\u2014";return t.scenario?esc(t.scenario):"\u2014";
+ }
+ window.powerRow=function(tr,ev){var d=tr.querySelector("details");if(!d)return;if(ev&&ev.target&&ev.target.closest&&ev.target.closest("summary,a"))return;d.open=!d.open};
  function miss(t){if(t.out_if)return esc(t.out_if);if(t.clinch)return "Clinched";if(t.elim)return "Eliminated";return "\u2014"}
  var cap=D.cur<=D.reg_end?"Weeks "+D.cur+"\u2013"+D.reg_end+" are not decided yet, including this week. A tie on wins can still go either way, because points for can change.":"The regular season is over, so the standing is final.";
  var s='<section class="pic"><h2>Playoff picture</h2><p class="cap">'+cap+'</p><div class="scroll"><table><thead><tr><th>Seed</th><th>Team</th><th>Playoff %</th><th>Status</th><th>To make playoffs</th><th>Out if</th>'+(wk?"<th>This week</th>":"")+'</tr></thead><tbody>';
- rows.forEach(function(t,i){s+='<tr><td>'+(i+1)+'</td><td>'+esc(t.name)+' ('+rec(t.w,t.l,t.t)+')</td><td class="po">'+spotHTML(t,"po",true)+'</td><td>'+status(t)+'</td><td class="pic">'+make(t)+'</td><td class="pic">'+miss(t)+'</td>'+(wk?"<td>"+(foe(t)||"\u2014")+"</td>":"")+"</tr>"});
+ rows.forEach(function(t,i){s+='<tr onclick="powerRow(this,event)"><td>'+(i+1)+'</td><td>'+esc(t.name)+' ('+rec(t.w,t.l,t.t)+')</td><td class="po">'+spotHTML(t,"po",true)+'</td><td>'+status(t)+'</td><td class="pic">'+make(t)+'</td><td class="pic">'+miss(t)+'</td>'+(wk?"<td>"+(foe(t)||"\u2014")+"</td>":"")+"</tr>"});
  return s+'</tbody></table></div><p class="lgnd"><span class="ck">\u2713</span> Clinched (guaranteed spot). <span class="elim">\u2717</span> Mathematically eliminated. Bye clinched has the bye locked up too. Alive is everyone else. Out if is the fewest losses that can miss, and it names tiebreaks or other results when the miss needs them.</p></section>';
 })());
 

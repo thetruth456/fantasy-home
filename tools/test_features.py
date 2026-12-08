@@ -166,6 +166,53 @@ class Clinch(unittest.TestCase):
         self.assertEqual(out[2]["out_if"], "Clinched")
         self.assertEqual(out[4]["out_if"], "Eliminated")
 
+    def test_best_league_independent_path_names_the_games_and_the_gaps(self):
+        # Week 14, after the Week 13 finals. Points are the rounded season totals.
+        import scenarios
+        names = {
+            1: "KA13 (RIP)", 2: "CeeDees Seattle Backs", 3: "Robbie's Rowdy Team",
+            4: "Hoosier Daddy", 5: "Lil bro still ass", 6: "Cooked",
+            7: "MarshawnLynchPleaseSaveMe", 8: "Buck Love", 9: "Chuba Wubba Hubba",
+            10: "Super Omarion Bros", 11: "THE Independent Variable", 12: "JahsifJeffyGayGriddyGang",
+        }
+        rec = {
+            1: dict(w=4, l=9, t=0, pf=1172.2), 2: dict(w=10, l=3, t=0, pf=1529.3),
+            3: dict(w=6, l=7, t=0, pf=1314.0), 4: dict(w=8, l=5, t=0, pf=1379.2),
+            5: dict(w=6, l=7, t=0, pf=1210.6), 6: dict(w=8, l=5, t=0, pf=1183.8),
+            7: dict(w=3, l=10, t=0, pf=1134.8), 8: dict(w=5, l=8, t=0, pf=1254.3),
+            9: dict(w=7, l=6, t=0, pf=1318.9), 10: dict(w=7, l=6, t=0, pf=1448.7),
+            11: dict(w=7, l=6, t=0, pf=1473.9), 12: dict(w=7, l=6, t=0, pf=1401.9),
+        }
+        games = [(7, 9), (6, 8), (1, 11), (2, 10), (3, 4), (5, 12)]
+        out = scenarios.breakdown(rec, list(names), games, 6, 2, names)
+        text = " ".join(out[11]["detail"])
+        self.assertEqual(out[11]["summary"], "In with a win")
+        self.assertIn("Omarion beats CeeDees", text)
+        self.assertIn("Jahsif beats Lil bro", text)
+        self.assertIn("Chuba beats Marshawn", text)
+        self.assertIn("Hoosier beats Robbie", text)
+        self.assertIn("Cooked beats Buck", text)
+        self.assertIn("leads Omarion by 25", text)
+        self.assertIn("Jahsif by 72", text)
+        self.assertIn("Chuba by 155", text)
+        self.assertIn("at least one of", text)
+        self.assertIn("Omarion (vs CeeDees)", text)
+        self.assertIn("Jahsif (vs Lil bro)", text)
+        self.assertIn("Chuba (vs Marshawn)", text)
+        self.assertIn("Robbie over Hoosier", text)
+        self.assertIn("Buck over Cooked", text)
+        self.assertEqual(out[2]["summary"], "In either way")
+        self.assertTrue(out[2]["detail"][-1].startswith("Bye either way"))
+        self.assertTrue(out[7]["summary"].startswith("Out even"))
+        self.assertIn("points for", " ".join(out[3]["detail"]))
+        # Two weeks still returns a sentence, without pretending one game decides it.
+        two = scenarios.breakdown(
+            {1: dict(w=4, l=4, t=0, pf=800), 2: dict(w=4, l=4, t=0, pf=790),
+             3: dict(w=4, l=4, t=0, pf=780), 4: dict(w=4, l=4, t=0, pf=770)},
+            [1, 2, 3, 4], [(1, 2), (1, 2), (3, 4), (3, 4)], 2, 1, {1: "A", 2: "B", 3: "C", 4: "D"})
+        self.assertTrue(two[1]["detail"])
+        self.assertNotIn("vs", " ".join(two[1]["detail"]))
+
     def test_a_stale_seven_team_bracket_keeps_the_seed_chart(self):
         # Sleeper still has last week's 7th-place roster in the 7 seed. The chart
         # is 4v5 (plays the bye), 2v7, and 3v6, which is what this bracket was

@@ -25,6 +25,7 @@ Model (also summarized on the page):
 """
 import json, os, sys, math, random, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scenarios as SC
 import sources as S
 import podcast as PC
 import draftprior as DP
@@ -870,6 +871,7 @@ def main(lg, sims=10000):
     weeks_left = (reg_end - cur + 1) if cur <= reg_end else 0
     remain = [pair for w in range(cur, reg_end + 1) for pair in PR[w]] if cur <= reg_end else []
     clin = playoff_clinch(rec, rids, remain, nplay, nbye, weeks_left)
+    paths = SC.breakdown(rec, rids, remain, nplay, nbye, {r: team[r]["name"] for r in rids}) if weeks_left <= 2 else {r: dict(summary="", detail=[]) for r in rids}
     TK = tau_k(last, sd)
 
     def simulate(rng, pairfn, n, playoffs, sink=None):
@@ -934,6 +936,7 @@ def main(lg, sims=10000):
                          playoff=round(po, 1), first=round(seedc[r][0] / sims * 100, 1), bye=round(sum(seedc[r][:nbye]) / sims * 100, 1),
                          clinch=clin[r]["clinch"], elim=clin[r]["elim"], bye_clinch=clin[r]["bye_clinch"], bye_elim=clin[r]["bye_elim"],
                          scenario=clin[r]["scenario"], bye_scenario=clin[r]["bye_scenario"], out_if=clin[r]["out_if"],
+                         summary=paths[r]["summary"], detail=paths[r]["detail"],
                          best_rank=clin[r]["best_rank"], worst_rank=clin[r]["worst_rank"],
                          final=round(final[r] / sims * 100, 1),
                          po_neutral=round(sum(nseed[r]) / sims * 100, 1), first_neutral=round(nseed[r][0] / sims * 100, 1), title=round(title[r] / sims * 100, 1),
