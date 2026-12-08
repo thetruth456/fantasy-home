@@ -68,6 +68,169 @@ def week_final(season, week):
     return bool(g) and all(x.get("status") == "complete" or (x.get("metadata") or {}).get("is_over") for x in g)
 
 
+def _week_games(schedule, week):
+    w = int(week)
+    return [g for g in schedule or [] if int(g.get("week") or 0) == w]
+
+
+def _score_over(scores, home, away):
+    if not home or not away:
+        return False
+    for x in scores or []:
+        md = x.get("metadata") or {}
+        if md.get("home_team") == home and md.get("away_team") == away:
+            return x.get("status") == "complete" or bool(md.get("is_over"))
+    return False
+
+
+def game_over(g, scores=None):
+    """One NFL game is over when the schedule says complete, or the scores feed does."""
+    if g.get("status") == "complete":
+        return True
+    return _score_over(scores, g.get("home"), g.get("away"))
+
+
+def week_games_final(schedule, week, scores=None):
+    """True when every NFL game that week is over. Does not read /state/nfl.
+
+    Schedule rows are the list of games. A row still marked open counts once the
+    scores feed says that game is over. With no schedule rows, a non-empty scores
+    list that is entirely final is enough.
+    """
+    gs = _week_games(schedule, week)
+    if gs:
+        return all(game_over(g, scores) for g in gs)
+    return bool(scores) and all(
+        x.get("status") == "complete" or (x.get("metadata") or {}).get("is_over") for x in scores)
+
+
+def team_game_over(team, week, schedule, scores=None):
+    """True when this NFL team's game that week is over.
+
+    A team that plays some other week but not this one is on a bye, which is over.
+    An unknown abbreviation is not a bye: a mismatched code must not close a lineup
+    or a week that has not been played. A missing team is not over either.
+    """
+    if not team:
+        return False
+    gs = [g for g in _week_games(schedule, week) if team in (g.get("home"), g.get("away"))]
+    if gs:
+        return all(game_over(g, scores) for g in gs)
+    if not _week_games(schedule, week):
+        return False
+    return any(team in (g.get("home"), g.get("away")) for g in schedule or [])
+
+
+def team_lookup(stats, players):
+    """pid -> NFL team. Week stats win; the players dump fills anyone who has not played."""
+    by = {}
+    for e in stats or []:
+        pid = e.get("player_id")
+        if pid and e.get("team"):
+            by[str(pid)] = e["team"]
+    players = players or {}
+
+    def team_of(pid):
+        pid = str(pid)
+        if pid in by:
+            return by[pid]
+        return (players.get(pid) or {}).get("team") or ""
+
+    return team_of
+
+
+def starters_done(starters, team_of, week, schedule, scores=None):
+    """True when every real starter's NFL game that week is over. Empty slots do not count."""
+    saw = False
+    for pid in starters or []:
+        if pid is None or str(pid) in ("", "0"):
+            continue
+        saw = True
+        if not team_game_over(team_of(pid), week, schedule, scores):
+            return False
+    return saw
+
+
+def _matchup_pairs(matchups):
+    by = {}
+    for m in matchups or []:
+        if m.get("matchup_id") is None or m.get("roster_id") is None:
+            continue
+        by.setdefault(m["matchup_id"], []).append(m)
+    return [v for v in by.values() if len(v) == 2]
+
+
+def finished_matchups(matchups, team_of, week, schedule, scores=None):
+    """Roster pairs whose starters have all finished. The rest of the week can still be open."""
+    if not _week_games(schedule, week):
+        return []
+    out = []
+    for pair in _matchup_pairs(matchups):
+        if all(starters_done(m.get("starters"), team_of, week, schedule, scores) for m in pair):
+            out.append((pair[0]["roster_id"], pair[1]["roster_id"]))
+    return out
+
+
+def week_starters_final(matchups, team_of, week, schedule, scores=None):
+    """True when every lineup in every head-to-head that week is done."""
+    pairs = _matchup_pairs(matchups)
+    if not pairs or not _week_games(schedule, week):
+        return False
+    return all(starters_done(m.get("starters"), team_of, week, schedule, scores) for pair in pairs for m in pair)
+
+
+def week_decided(schedule, week, scores=None, matchups=None, team_of=None):
+    """A fantasy week is decided when every NFL game is over, or every starter is.
+
+    /state/nfl is not consulted. Pass matchups and team_of to use the starter rule;
+    without them only the games themselves can close the week.
+    """
+    if week_games_final(schedule, week, scores):
+        return True
+    if matchups is not None and team_of is not None:
+        return week_starters_final(matchups, team_of, week, schedule, scores)
+    return False
+
+
+def completed_leg(season, last_scored, reg_end, matchup_fn, players=None, schedule=None):
+    """How many regular-season weeks are done.
+
+    Starts at the league's last_scored_leg. Counts each following week that is
+    already decided, and stops at the first week that is not. Does not read
+    /state/nfl: that week number stays put until Tuesday and then jumps ahead
+    of last_scored_leg, so either reading leaves a finished week out.
+    Returns (last, schedule).
+    """
+    sched = schedule if schedule is not None else sleeper_schedule(season)
+    last = int(last_scored or 0)
+    reg_end = int(reg_end)
+    while last < reg_end:
+        w = last + 1
+        if week_games_final(sched, w, None):
+            last = w
+            log("week %d: every game final, counting it as completed" % last)
+            continue
+        scores = sleeper_scores(season, w)
+        if week_games_final(sched, w, scores):
+            last = w
+            log("week %d: every game final, counting it as completed" % last)
+            continue
+        try:
+            stats = sleeper_stats(season, w, "regular")
+        except Exception:  # noqa: BLE001
+            stats = []
+        try:
+            matchups = matchup_fn(w) if matchup_fn else []
+        except Exception:  # noqa: BLE001
+            matchups = []
+        if week_decided(sched, w, scores, matchups, team_lookup(stats, players)):
+            last = w
+            log("week %d: every starter is done, counting it as completed" % last)
+            continue
+        break
+    return last, sched
+
+
 PROJ_POS = "&".join("position%5B%5D=" + p for p in ["QB", "RB", "WR", "TE", "K", "DEF"])
 
 

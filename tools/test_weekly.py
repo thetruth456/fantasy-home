@@ -1413,8 +1413,73 @@ class RankingsRefresh(unittest.TestCase):
             self.assertTrue(sources.week_final("2026", 10))
         finally:
             sources.sleeper_scores = orig
+
+    def test_a_decided_week_does_not_wait_for_nfl_state(self):
+        # last_scored_leg is 12 and /state/nfl has already flipped to week 14.
+        # The old gate required state.week == last+1, so week 13 was dropped.
+        sched = [
+            {"week": 12, "status": "complete", "home": "Z", "away": "A"},
+            {"week": 13, "status": "complete", "home": "A", "away": "B"},
+            {"week": 13, "status": "complete", "home": "C", "away": "D"},
+            {"week": 14, "status": "pre_game", "home": "A", "away": "B"},
+            {"week": 14, "status": "pre_game", "home": "C", "away": "D"},
+        ]
+        orig = (sources.sleeper_scores, sources.sleeper_stats, sources.sleeper_state)
+        sources.sleeper_scores = lambda season, week: []
+        sources.sleeper_stats = lambda season, week, stype: []
+        def state():
+            raise AssertionError("completed_leg read /state/nfl")
+        sources.sleeper_state = state
+        try:
+            last, got = sources.completed_leg("2026", 12, 14, lambda w: [], {}, sched)
+            self.assertEqual(last, 13)
+            self.assertIs(got, sched)
+            # Same slate, but one Week 13 game is still going and a starter is in it.
+            open_sched = [dict(g, status="in_game") if g["week"] == 13 and g["home"] == "C" else g for g in sched]
+            live = [
+                {"matchup_id": 1, "roster_id": 1, "starters": ["p1"]},
+                {"matchup_id": 1, "roster_id": 2, "starters": ["p2"]},
+                {"matchup_id": 2, "roster_id": 3, "starters": ["p3"]},
+                {"matchup_id": 2, "roster_id": 4, "starters": ["p4"]},
+            ]
+            players = {"p1": {"team": "A"}, "p2": {"team": "B"}, "p3": {"team": "C"}, "p4": {"team": "D"}}
+            last_open, _ = sources.completed_leg("2026", 12, 14, lambda w: live, players, open_sched)
+            self.assertEqual(last_open, 12)
+        finally:
+            sources.sleeper_scores, sources.sleeper_stats, sources.sleeper_state = orig
         for name in ("power.py", "podcast.py"):
-            self.assertIn("S.week_final(", (ROOT / "tools" / name).read_text())
+            text = (ROOT / "tools" / name).read_text()
+            self.assertIn("S.completed_leg(", text)
+            self.assertNotIn("== last + 1 and S.week_final", text)
+
+    def test_starters_can_close_a_week_or_just_one_matchup(self):
+        sched = [
+            {"week": 12, "status": "complete", "home": "Z", "away": "Y"},
+            {"week": 13, "status": "complete", "home": "A", "away": "B"},
+            {"week": 13, "status": "in_game", "home": "C", "away": "D"},
+        ]
+        done = [
+            {"matchup_id": 1, "roster_id": 1, "starters": ["p1", "0"]},
+            {"matchup_id": 1, "roster_id": 2, "starters": ["p2"]},
+        ]
+        players = {"p1": {"team": "A"}, "p2": {"team": "B"}, "p3": {"team": "C"}, "p4": {"team": "D"}, "bye": {"team": "Z"}}
+        team_of = sources.team_lookup([], players)
+        # Monday night is still live, but nobody started those teams.
+        self.assertFalse(sources.week_games_final(sched, 13, None))
+        self.assertTrue(sources.week_decided(sched, 13, None, done, team_of))
+        self.assertTrue(sources.starters_done(["bye", "0"], team_of, 13, sched))
+        self.assertFalse(sources.team_game_over("", 13, sched))
+        self.assertFalse(sources.team_game_over("NOPE", 13, sched))
+        both = done + [
+            {"matchup_id": 2, "roster_id": 3, "starters": ["p3"]},
+            {"matchup_id": 2, "roster_id": 4, "starters": ["p4"]},
+        ]
+        self.assertFalse(sources.week_decided(sched, 13, None, both, team_of))
+        self.assertEqual(sources.finished_matchups(both, team_of, 13, sched, None), [(1, 2)])
+        # The scores feed can finish a game the schedule still lists as open.
+        scores = [{"status": "in_progress", "metadata": {"home_team": "C", "away_team": "D", "is_over": True}}]
+        self.assertTrue(sources.week_games_final(sched, 13, scores))
+        self.assertTrue(sources.team_game_over("C", 13, sched, scores))
 
     def test_all_four_leagues_and_best_stays_frozen(self):
         argv = ["--league", "all"]

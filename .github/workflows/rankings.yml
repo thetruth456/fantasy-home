@@ -7,8 +7,9 @@ name: Refresh power rankings and luck
 #
 # Model settings stay as the tools already have them: Best League is frozen
 # in tools/leagues.py, and the other leagues use tools/power_cal.json.
-# A week counts as complete only when every NFL game is final
-# (tools/sources.py week_final), which the two tools already apply.
+# A week counts as complete when every NFL game is final, or every
+# starter has finished (tools/sources.py completed_leg). /state/nfl
+# does not have to agree. The two tools apply that before writing.
 on:
   workflow_dispatch:
 

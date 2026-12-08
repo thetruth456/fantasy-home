@@ -18,8 +18,10 @@ Model (also summarized on the page):
   future injuries now explain). Future weeks also draw random injuries per player (tools/injury.py); lineups re-form from the bench.
   Standings: wins (ties = half), then points for. Playoffs: Sleeper's fixed winners bracket (no reseeding).
   Clinch / elimination (separate from the percentages): with at most two regular-season weeks left, every
-  win/loss outcome of the remaining matchups is enumerated. The current week counts as undecided. A tie on
-  wins is taken both ways, because points for can still change.
+  win/loss outcome of the remaining matchups is enumerated. A week counts as decided once every NFL game is
+  final, or every starter has finished, even if /state/nfl has not moved. A single finished matchup is already
+  in the record and is left out of the enumeration. A tie on wins is taken both ways, because points for can
+  still change.
 """
 import json, os, sys, math, random, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -425,16 +427,34 @@ def _out_if(n_out, n_worst, n_best):
     return "Out if they " + words + " and get no help"
 
 
+def fold_result(rec, a, b, pts):
+    """Add one finished fantasy matchup to the running record. pts maps roster id to points."""
+    for x, y in ((a, b), (b, a)):
+        px, py = float(pts[x]), float(pts[y])
+        rec[x]["pf"] += px
+        rec[x]["pa"] += py
+        rec[x]["scores"].append(px)
+        rec[x]["w" if px > py else "l" if px < py else "t"] += 1
+
+
+def drop_pairs(pairs, finished):
+    """Pair list with the finished head-to-heads removed. Order of the rest is kept."""
+    done = {frozenset(p) for p in finished}
+    return [p for p in pairs if frozenset(p) not in done]
+
+
 def playoff_clinch(rec, rids, matchups, nplay, nbye, weeks_left):
     """Exact clinch and elimination from the real remaining matchups.
 
-    Weeks still to play include the current week, and that week's games count as undecided
-    (a Thursday final does not lock the fantasy matchup). Each matchup is a win or a loss,
-    at most 2^14 outcomes, and only when two or fewer regular-season weeks remain. Points
-    for can still move, so a tie on wins is not broken with today's points: worst rank puts
-    this team behind everyone it is tied with, best rank puts it ahead of them. Sleeper's
-    order is wins, then points for, then points against; that full order is used only when
-    no games remain. With three or more weeks left the flags stay false.
+    The matchups passed in are the ones not yet decided. A fantasy matchup is decided
+    once both lineups' starters have finished their NFL games, and a whole week is
+    decided once every NFL game is final or every starter is done. Neither check reads
+    /state/nfl. Each remaining matchup is a win or a loss, at most 2^14 outcomes, and
+    only when two or fewer regular-season weeks remain. Points for can still move, so a
+    tie on wins is not broken with today's points: worst rank puts this team behind
+    everyone it is tied with, best rank puts it ahead of them. Sleeper's order is wins,
+    then points for, then points against; that full order is used only when no games
+    remain. With three or more weeks left the flags stay false.
     """
     rids = list(rids)
     if weeks_left > 2 or len(matchups) > 14:
@@ -565,14 +585,15 @@ def main(lg, sims=10000):
     L = get("/v1/league/%s" % LEAGUE)
     season, st = L["season"], L["settings"]
     last = int(st.get("last_scored_leg") or 0)
-    _st = S.sleeper_state()   # every game of the next week final -> count it as completed (matchup points are final)
-    if str(_st.get("season")) == str(L["season"]) and _st.get("season_type") == "regular" \
-            and int(_st.get("week") or 0) == last + 1 and S.week_final(L["season"], last + 1):
-        last += 1
-        print("week %d: every game final, counting it as completed" % last)
-    cur = last + 1
     pstart = int(st.get("playoff_week_start") or 15)
     reg_end = pstart - 1
+    # last_scored_leg is the default. A later week counts once the games (or every
+    # starter) are actually done, whether or not /state/nfl has moved.
+    P = S.sleeper_players(CACHE)
+    def matchups_of(w):
+        return get("/v1/league/%s/matchups/%s" % (LEAGUE, w))
+    last, sched = S.completed_leg(str(season), last, reg_end, matchups_of, P)
+    cur = last + 1
     nplay = int(st.get("playoff_teams") or 6)
     if st.get("playoff_round_type") not in (0, None):
         raise SystemExit("bracket model assumes one week per playoff round")
@@ -618,12 +639,20 @@ def main(lg, sims=10000):
     lg_ppg = sum(ppg.values()) / len(rids)
     res = [s - ppg[r] for r in rids for s in rec[r]["scores"]]
     sd = math.sqrt(sum(x * x for x in res) / (len(res) - len(rids)))
+    # Open week: a head-to-head whose starters are all done is already a result.
+    # Points-per-game and the scoring spread above stay on fully completed weeks.
+    finished = []
+    if cur <= reg_end:
+        team_of = S.team_lookup([], P)
+        cur_scores = S.sleeper_scores(season, cur)
+        pts = {m["roster_id"]: float(m.get("points") or 0.0) for m in M[cur]}
+        for a, b in S.finished_matchups(M[cur], team_of, cur, sched, cur_scores):
+            fold_result(rec, a, b, pts)
+            finished.append((a, b))
     BR, nbye = bracket(LEAGUE, sorted(rids, key=lambda r: (-(rec[r]["w"] + .5 * rec[r]["t"]), -rec[r]["pf"])), nplay)
     end = pstart + max(x["r"] for x in BR) - 1
 
     # ---------------- projections (current rosters, injuries applied)
-    P = S.sleeper_players(CACHE)
-    sched = S.sleeper_schedule(season)
     done = {(g["week"], tm) for g in sched if g.get("status") == "complete" for tm in (g["home"], g["away"])}
     # Sleeper marks a running game "in_game" (not "in_progress"); the scores feed adds the game clock
     live = {(g["week"], tm) for g in sched if g.get("status") in ("in_game", "in_progress") for tm in (g["home"], g["away"])}
@@ -710,14 +739,18 @@ def main(lg, sims=10000):
         rem[r] = lineup(free, avail)[0] + lv
         raw[cur][r] = lk + rem[r]
     fut = [w for w in range(cur + 1, reg_end + 1)]
-    k = lg_ppg / (sum(raw[w][r] for w in fut for r in rids) / (len(fut) * len(rids)))
+    # The last regular-season week has no week after it. Scale off the playoff
+    # projections (still full lineups) and treat this week as the strength week.
+    scale_w = fut or allf or [cur]
+    proj_w = fut or [cur]
+    k = lg_ppg / (sum(raw[w][r] for w in scale_w for r in rids) / (len(scale_w) * len(rids)))
     mu = {w: {} for w in range(cur, end + 1)}
     for w in range(cur, end + 1):
         for r in rids:
             mu[w][r] = k * raw[w][r]
     # Bayesian shrink of each team's edge (see BETA0 / beta_t): future weeks toward that week's league mean
     B = beta_t(last)
-    raw_str = {r: sum(mu[w][r] for w in fut) / len(fut) for r in rids}
+    raw_str = {r: sum(mu[w][r] for w in fut) / len(fut) for r in rids} if fut else {r: mu[cur][r] for r in rids}
     for w in range(cur + 1, end + 1):
         lw = sum(mu[w].values()) / len(rids)
         for r in rids:
@@ -728,20 +761,28 @@ def main(lg, sims=10000):
         rs = k * rem[r] * ((lg_f + B * (raw_str[r] - lg_f)) / raw_str[r] if raw_str[r] else 1.0)
         mu[cur][r] = locked[r] + rs
         frac[r] = rs / mu[cur][r] if mu[cur][r] else 1.0
-    strength = {r: sum(mu[w][r] for w in fut) / len(fut) for r in rids}
-    inj_cost = {r: k * sum(healthy[w][r] - E[w][r] for w in fut) / len(fut) for r in rids}
-    inj_sd = {r: k * math.sqrt(INJ.path_var(PT[r], fut)[1]) for r in rids}
+    if fut:
+        strength = {r: sum(mu[w][r] for w in fut) / len(fut) for r in rids}
+        inj_cost = {r: k * sum(healthy[w][r] - E[w][r] for w in fut) / len(fut) for r in rids}
+        inj_sd = {r: k * math.sqrt(INJ.path_var(PT[r], fut)[1]) for r in rids}
+        ap = {r: 100 * sum(phi((mu[w][r] - mu[w][o]) / (sd * math.sqrt(2))) for w in fut for o in rids if o != r) / (len(fut) * (len(rids) - 1)) for r in rids}
+    else:
+        strength = {r: mu[cur][r] for r in rids}
+        inj_cost = {r: 0.0 for r in rids}
+        inj_sd = {r: 0.0 for r in rids}
+        ap = {r: 100 * sum(phi((strength[r] - strength[o]) / (sd * math.sqrt(2))) for o in rids if o != r) / (len(rids) - 1) for r in rids}
     sd_e = math.sqrt(sd ** 2 - k * k * vw)   # weekly noise left once injuries are simulated explicitly
-    ap = {r: 100 * sum(phi((mu[w][r] - mu[w][o]) / (sd * math.sqrt(2))) for w in fut for o in rids if o != r) / (len(fut) * (len(rids) - 1)) for r in rids}
 
-    # ---------------- schedule left
+    # ---------------- schedule left (a finished head-to-head is already in the record)
+    PR = {w: pairs(w) for w in range(cur, reg_end + 1)}
+    if cur in PR and finished:
+        PR[cur] = drop_pairs(PR[cur], finished)
     sched_left = {r: [] for r in rids}
-    for w in range(cur, reg_end + 1):
-        for a, b in pairs(w):
+    for w, pairs_w in PR.items():
+        for a, b in pairs_w:
             sched_left[a].append((w, b)); sched_left[b].append((w, a))
 
     # ---------------- Monte Carlo
-    PR = {w: pairs(w) for w in range(cur, reg_end + 1)}
     weeks_left = (reg_end - cur + 1) if cur <= reg_end else 0
     remain = [pair for w in range(cur, reg_end + 1) for pair in PR[w]] if cur <= reg_end else []
     clin = playoff_clinch(rec, rids, remain, nplay, nbye, weeks_left)
@@ -804,7 +845,7 @@ def main(lg, sims=10000):
         t, R = team[r], rec[r]
         po = sum(seedc[r]) / sims * 100
         rows.append(dict(rid=r, name=t["name"], user=t["user"], w=R["w"], l=R["l"], t=R["t"], pf=round(R["pf"], 1), pa=round(R["pa"], 1),
-                         ppg=round(ppg[r], 1), proj=round(sum(lineup(slots, [(ppts(p, w), pos(p), p) for p in team[r]["players"]])[0] for w in fut) / len(fut), 1), strength=round(strength[r], 1), ap=round(ap[r], 1),
+                         ppg=round(ppg[r], 1), proj=round(sum(lineup(slots, [(ppts(p, w), pos(p), p) for p in team[r]["players"]])[0] for w in proj_w) / len(proj_w), 1), strength=round(strength[r], 1), ap=round(ap[r], 1),
                          pwins=round(wins_sum[r] / sims, 2), games=reg_end,
                          playoff=round(po, 1), first=round(seedc[r][0] / sims * 100, 1), bye=round(sum(seedc[r][:nbye]) / sims * 100, 1),
                          clinch=clin[r]["clinch"], elim=clin[r]["elim"], bye_clinch=clin[r]["bye_clinch"], bye_elim=clin[r]["bye_elim"],
@@ -849,7 +890,7 @@ def main(lg, sims=10000):
     hist = [] if os.environ.get("FH_POWER_NO_HISTORY") else history(season, last, reg_end, nplay, slots, fpts, rids, M, pairs, sched, LT, P, sd, sims, (inj_dev, pre_dev, PT0, vw0), nbye)
     by_r = {x["rid"]: x for x in rows}
     live_row = dict(week=cur, live=True, po={r: by_r[r]["playoff"] for r in rids}, bye={r: by_r[r]["bye"] for r in rids})
-    if fut:
+    if cur <= reg_end:
         live_row["st"] = {r: by_r[r]["strength"] for r in rids}
     hist.append(live_row)
     stake = stake_odds(stake_draws, rec, rids, PR, nplay, cur) if cur <= reg_end else None
@@ -861,6 +902,7 @@ def main(lg, sims=10000):
                 cal=dict(source=CAL["source"], n=CAL["n"], seasons=CAL["seasons"], beta_c=BETA_C, pre_slope=PRE_SLOPE, sig_draft=SIG_DRAFT, v_inj=V_INJ),
                 keepers_n=sum(len(v) for v in keep.values()),
                 hist=hist, recs=recs, season=season, asof=now.strftime("%Y-%m-%dT%H:%M:%SZ"), last=last, cur=cur, reg_end=reg_end, pstart=pstart, end=end,
+                finished_games=[[a, b] for a, b in finished],
                 sims=sims, sd=round(sd, 1), k=round(k, 3), g0=G0, w_now=round(blend_w(last), 2), tau0=TAU0, tau_now=round(TK, 1), tau_pre=round(tau_pre(), 1), beta0=BETA0, sd_noise=round(sd_e, 1), npath=NPATH, inj_hazard=INJ.HAZARD, beta_now=round(B, 2), draft_type=drafts[0].get("type"), pw=PW, nplay=nplay,
                 locked_games=sorted({tm for (w, tm) in done | live if w == cur}),
                 stake=({str(r): stake[r] for r in stake} if stake else None),

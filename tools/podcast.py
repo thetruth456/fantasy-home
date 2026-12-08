@@ -3,7 +3,8 @@
 Run for every league by the daily update (.github/workflows/update.yml) and, on demand, by .github/workflows/rankings.yml.
 Writes <key>-podcast-data.js (window.PODCAST[key]), e.g. best-podcast-data.js.
 Usage: python tools/podcast.py [--league best|zbt|oops|spacex|all] [last_week]
-       (default league best; default week: Sleeper's last fully scored week)
+       (default league best; default week: Sleeper's last fully scored week, plus any
+        later week whose games or starters are already done — /state/nfl is not consulted)
 """
 import json, os, sys, math, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -315,11 +316,16 @@ def main(lg, last_arg=None):
     L = get("/v1/league/%s" % LEAGUE)
     season = L["season"]
     last = int(last_arg) if last_arg else int(L["settings"].get("last_scored_leg") or 0)
-    _st = S.sleeper_state()   # every game of the next week final -> count it as completed (matchup points are final)
-    if not last_arg and str(_st.get("season")) == str(L["season"]) and _st.get("season_type") == "regular" \
-            and int(_st.get("week") or 0) == last + 1 and S.week_final(L["season"], last + 1):
-        last += 1
-        print("week %d: every game final, counting it as completed" % last)
+    reg_end = int(L["settings"].get("playoff_week_start") or 15) - 1
+    # An explicit week is left alone. Otherwise last_scored_leg is the default, and a
+    # later week counts once it is decided, with no dependence on /state/nfl.
+    if not last_arg:
+        P = S.sleeper_players(CACHE)
+        def matchups_of(w):
+            return get("/v1/league/%s/matchups/%s" % (LEAGUE, w))
+        last, sched = S.completed_leg(str(season), last, reg_end, matchups_of, P)
+    else:
+        P, sched = None, None
     if last < 1:
         raise SystemExit("no completed weeks yet")
     weeks = list(range(1, last + 1))
@@ -332,12 +338,14 @@ def main(lg, last_arg=None):
                                     name=((u.get("metadata") or {}).get("team_name") or u.get("display_name") or "Team %s" % r["roster_id"]).strip())
     drafts = [d for d in get("/v1/league/%s/drafts" % LEAGUE) if d.get("status") == "complete"]
     picks = get("/v1/draft/%s/picks" % drafts[0]["draft_id"])
-    sched = S.sleeper_schedule(season)
+    if sched is None:
+        sched = S.sleeper_schedule(season)
     played = {w: set() for w in weeks}
     for g in sched:
         if g["week"] in played and g.get("status") == "complete":
             played[g["week"]].update([g["home"], g["away"]])
-    P = S.sleeper_players(CACHE)
+    if P is None:
+        P = S.sleeper_players(CACHE)
     stats = {w: {e["player_id"]: e for e in S.sleeper_stats(season, w, "regular") if e.get("player_id")} for w in weeks}
     Sc = L["scoring_settings"]
 

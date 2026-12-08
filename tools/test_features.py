@@ -166,6 +166,19 @@ class Clinch(unittest.TestCase):
         self.assertEqual(out[2]["out_if"], "Clinched")
         self.assertEqual(out[4]["out_if"], "Eliminated")
 
+    def test_a_finished_matchup_is_added_and_then_dropped_from_the_rest(self):
+        # Week 13 final: 107.58 beats 106.86, so a 7-5 team goes to 7-6 and the
+        # points for include that game. The head-to-head is no longer remaining.
+        rec = {
+            1: dict(w=7, l=5, t=0, pf=1367.10, pa=0.0, scores=[1367.10]),
+            7: dict(w=2, l=10, t=0, pf=1027.20, pa=0.0, scores=[1027.20]),
+        }
+        power.fold_result(rec, 7, 1, {7: 107.58, 1: 106.86})
+        self.assertEqual((rec[1]["w"], rec[1]["l"], rec[1]["t"]), (7, 6, 0))
+        self.assertAlmostEqual(rec[1]["pf"], 1473.96)
+        self.assertEqual(rec[7]["w"], 3)
+        self.assertEqual(power.drop_pairs([(7, 1), (2, 6), (1, 7)], [(1, 7)]), [(2, 6)])
+
     def test_one_loss_can_miss_only_with_other_results(self):
         # Team 3 is safe if it wins both. One loss is fatal only in some of the other results.
         rec = {1: power_rec(5), 2: power_rec(5), 3: power_rec(4), 4: power_rec(3)}

@@ -53,7 +53,8 @@ var RC=D.recs||{},LAST=D.last==null?D.cur-1:D.last;
 function rtx(a){return a?a[0]+"-"+a[1]+(a[2]?"-"+a[2]:""):""}
 function recNow(t){return rtx([t.w,t.l,t.t])}
 function recAt(rid,h){if(h.week<=0)return "";var a=RC[rid],w=h.live?LAST:Math.min(h.week,LAST);return a&&w>0?rtx(a[w-1]):""}
-var recNote=LAST<D.cur?'Records are through week '+LAST+' (week '+D.cur+' in progress).':'Records are through week '+LAST+'.';
+var fin=D.finished_games&&D.finished_games.length;
+var recNote=LAST<D.cur?'Records are through week '+LAST+' (week '+D.cur+' in progress'+(fin?', with finished games already in the record':'')+').':'Records are through week '+LAST+'.';
 var order=T.slice().sort(function(a,b){return b.playoff-a.playoff||b.bye-a.bye}),ci={},cd={};order.forEach(function(t,i){ci[t.rid]=COL[i%COL.length];cd[t.rid]=DASH[i%DASH.length]});
 function svg(k,mob,cp){/* mobile: two-line end labels (name, then record and odds) so they stay readable without eating the plot width */
 var W=mob?400:cp?1200:1000,Ht=mob?(cp?460:500):cp?330:430,fs=mob?12:14,lw=mob?176:304,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb,gap=Math.round(fs*(mob?2.45:1.4));
@@ -126,7 +127,7 @@ var rows=T.map(function(t){var nums=H.map(function(h){return stAt(h,t.rid)}).fil
 return {t:t,now:nums.length?nums[nums.length-1]:null,chg:nums.length>1?nums[nums.length-1]-nums[0]:null}});
 rows.sort(function(a,b){return (b.chg==null?-1e9:b.chg)-(a.chg==null?-1e9:a.chg)});
 function sg(v){if(v==null)return "\u2014";var r=Math.round(v*10)/10;return (r>0?"+":r<0?"\u2212":"")+Math.abs(r).toFixed(1)}
-var h='<section><h2>Strength trend</h2><p class="cap">Projected points per week for the rest of the regular season after each completed week. The last point is the current strength, which leaves the in-progress week out of that average. The scale is the same for every team, so a rising line is a roster getting stronger.</p>';
+var h='<section><h2>Strength trend</h2><p class="cap">Projected points per week for the rest of the regular season after each completed week. The last point is the current strength, '+(D.cur>=D.reg_end?'which is this week, the last one left.':'which leaves the in-progress week out of that average.')+' The scale is the same for every team, so a rising line is a roster getting stronger.</p>';
 h+='<div class="scroll"><table><thead><tr><th>Team</th><th>Trend</th><th>Now</th><th>Since week '+H[0].week+'</th></tr></thead><tbody>';
 rows.forEach(function(x){h+='<tr><td>'+named(x.t)+'</td><td>'+spark(x.t)+'</td><td>'+(x.now==null?"\u2014":f1(x.now))+'</td><td>'+sg(x.chg)+'</td></tr>'});
 return h+"</tbody></table></div></section>"}
@@ -187,7 +188,8 @@ h.push('</ul></section>');
 /* ---- power table */
 var tS=tiers(T.map(function(t){return t.strength}),true);
 var pw=D.pw;
-h.push('<section><h2>Power rankings</h2><p class="cap">Ranked by a blend of team strength ('+Math.round(pw.strength*100)+'%: chance to beat a random league opponent each week, weeks '+(D.cur+1)+'\u2013'+D.reg_end+'), playoff odds ('+Math.round(pw.playoff*100)+'%), odds of finishing 1st ('+Math.round(pw.first*100)+'%) and title odds ('+Math.round(pw.title*100)+'%). Odds come from '+D.sims.toLocaleString("en-US")+' simulated seasons.'+(HASBEN?' Ben\u2019s rank is Ben\u2019s own list.':'')+'</p>');
+var span=D.cur<D.reg_end?'weeks '+(D.cur+1)+'\u2013'+D.reg_end:'week '+D.cur+', the last regular-season week';
+h.push('<section><h2>Power rankings</h2><p class="cap">Ranked by a blend of team strength ('+Math.round(pw.strength*100)+'%: chance to beat a random league opponent each week, '+span+'), playoff odds ('+Math.round(pw.playoff*100)+'%), odds of finishing 1st ('+Math.round(pw.first*100)+'%) and title odds ('+Math.round(pw.title*100)+'%). Odds come from '+D.sims.toLocaleString("en-US")+' simulated seasons.'+(HASBEN?' Ben\u2019s rank is Ben\u2019s own list.':'')+'</p>');
 h.push('<div class="scroll"><table><thead><tr><th>Rank</th>'+(HASBEN?'<th>Ben\u2019s rank</th>':'')+'<th>Team</th><th>Manager</th><th>Record</th><th>Points for</th><th>Strength (pts/wk)</th><th>Proj. record</th><th>Playoff %</th><th>1st place %</th><th>Title %</th><th>Note</th></tr></thead><tbody>');
 T.forEach(function(t,i){var po=t.elim?spotHTML(t,"po",true):pill(spotHTML(t,"po",true),ptier(t.playoff,67,33));
 h.push('<tr><td>'+t.rank+'</td>'+(HASBEN?'<td>'+(BEN[t.rid]||'\u2013')+'</td>':'')+'<td>'+esc(t.name)+'</td><td>'+esc(t.user)+'</td><td>'+rec(t.w,t.l,t.t)+'</td><td>'+f1(t.pf)+'</td><td>'+pill(f1(t.strength),tS[i])+'</td><td>'+pr(t)+'</td><td class="po">'+po+spotLine(t,"po")+'</td><td>'+pill(pc(t.first),ptier(t.first,20,5))+'</td><td>'+pill(pc(t.title),ptier(t.title,15,5))+'</td><td class="nt">'+note(t)+'</td></tr>')});
@@ -203,7 +205,7 @@ h.push('</div></section>');
 
 /* ---- schedule */
 var tO=tiers(bySos.map(function(t){return t.sos}),false);
-h.push('<section><h2>Remaining schedule: easiest to hardest</h2><p class="cap">Weeks '+D.cur+'\u2013'+D.reg_end+'. Opponent strength = each opponent\u2019s projected points in the week they meet. Schedule effect = playoff % on the real schedule minus playoff % with random opponents each week.</p>');
+h.push('<section><h2>Remaining schedule: easiest to hardest</h2><p class="cap">'+(D.cur>=D.reg_end?'Week '+D.cur:'Weeks '+D.cur+'\u2013'+D.reg_end)+'. Opponent strength = each opponent\u2019s projected points in the week they meet. Schedule effect = playoff % on the real schedule minus playoff % with random opponents each week.</p>');
 h.push('<div class="scroll"><table><thead><tr><th>Rank</th><th>Team</th><th>Record</th><th>Opp. strength (pts/wk)</th><th>Opp. record</th><th>Schedule effect (playoff pts)</th><th>Toughest game left</th></tr></thead><tbody>');
 bySos.forEach(function(t,i){var hard=t.left.slice().sort(function(a,b){return b.mu-a.mu})[0];
 h.push('<tr><td>'+(i+1)+'</td><td>'+esc(t.name)+'</td><td>'+rec(t.w,t.l,t.t)+'</td><td>'+pill(f1(t.sos),tO[i])+'</td><td>'+t.opp_w+'-'+t.opp_l+'</td><td>'+pill(sg(se(t)),se(t)>=1?"success":se(t)<=-1?"danger":"warning")+'</td><td>Week '+hard.week+' vs '+esc(by[hard.opp].name)+'</td></tr>')});
