@@ -97,9 +97,31 @@ class Props:
                 out["atdr"] = (fmt_odds(sv[0]) + " to " + fmt_odds(sv[-1])) if sv[0] != sv[-1] else ""
                 ip = sum(imp(v) for v in vs) / len(vs)
                 if rn is not None or yn is not None:
+                    # Full PPR baseline. build_league re-scores pp with the league's own settings.
                     out["pp"] = (rn or 0) * .1 + (yn or 0) * .1 + (cn or 0) + 6 * ip
-        out["_yn"], out["_cn"], out["_rn"] = yn, cn, rn
+        out["_yn"], out["_cn"], out["_rn"], out["_ip"] = yn, cn, rn, ip
         return out
+
+
+def prop_implied(S, pr, pos):
+    """Prop-implied points for one skill player under this league's scoring settings.
+
+    Rushing yards, receiving yards, receptions (plus bonus_rec_rb / bonus_rec_wr / bonus_rec_te
+    when that position has one), and the anytime-TD probability. WR and TE use the receiving TD
+    rate; RB uses the rushing TD rate. Missing rates fall back to 0.1 per yard, 1 per reception,
+    and 6 per TD, which is the Full PPR line Props.get stores.
+    """
+    S = S or {}
+    pr = pr or {}
+    rn = pr.get("_rn") or 0
+    yn = pr.get("_yn") or 0
+    cn = pr.get("_cn") or 0
+    ip = pr.get("_ip") or 0
+    bonus_key = {"RB": "bonus_rec_rb", "WR": "bonus_rec_wr", "TE": "bonus_rec_te"}.get(pos)
+    bonus = (S.get(bonus_key) or 0) if bonus_key else 0
+    td_key = "rec_td" if pos in ("WR", "TE") else "rush_td"
+    return (rn * S.get("rush_yd", 0.1) + yn * S.get("rec_yd", 0.1)
+            + cn * (S.get("rec", 1.0) + bonus) + S.get(td_key, 6.0) * ip)
 
 
 # ------------------------------------------------------------------ FantasyPros matching
@@ -458,6 +480,8 @@ def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def
             pr = base
         elif props is not None:
             pr = props.get(nm, team)
+            if pr.get("pp") is not None and pr.get("_ip") is not None:
+                pr["pp"] = prop_implied(S, pr, pos)
         else:  # props source unavailable: reuse the previous snapshot for this player (same week only), else dashes
             old = prev_rows.get((nm, team))
             pr = {k: old[k] for k in base} if old else base
