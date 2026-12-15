@@ -54,7 +54,7 @@ function rtx(a){return a?a[0]+"-"+a[1]+(a[2]?"-"+a[2]:""):""}
 function recNow(t){return rtx([t.w,t.l,t.t])}
 function recAt(rid,h){if(h.week<=0)return "";var a=RC[rid],w=h.live?LAST:Math.min(h.week,LAST);return a&&w>0?rtx(a[w-1]):""}
 var fin=D.finished_games&&D.finished_games.length;
-var recNote=LAST<D.cur?'Records are through week '+LAST+' (week '+D.cur+' in progress'+(fin?', with finished games already in the record':'')+').':'Records are through week '+LAST+'.';
+var recNote=D.final?'Records are through week '+LAST+', the last regular-season week.':LAST<D.cur?'Records are through week '+LAST+' (week '+D.cur+' in progress'+(fin?', with finished games already in the record':'')+').':'Records are through week '+LAST+'.';
 var order=T.slice().sort(function(a,b){return b.playoff-a.playoff||b.bye-a.bye}),ci={},cd={};order.forEach(function(t,i){ci[t.rid]=COL[i%COL.length];cd[t.rid]=DASH[i%DASH.length]});
 function svg(k,mob,cp){/* mobile: two-line end labels (name, then record and odds) so they stay readable without eating the plot width */
 var W=mob?400:cp?1200:1000,Ht=mob?(cp?460:500):cp?330:430,fs=mob?12:14,lw=mob?176:304,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb,gap=Math.round(fs*(mob?2.45:1.4));
@@ -90,9 +90,12 @@ var meth=cp?'':'<h3 class="mh">How the odds are built</h3><ul class="meth">'+
 '<li><b>Pre-draft:</b> '+(noKeep?'no keepers this season, so everyone starts level ('+Math.round(100*D.nplay/D.nteams)+'%).':'everyone starts level; keepers add how much better they are than what their pick usually gets.')+'</li>'+
 '<li><b>After the draft:</b> each drafted roster\u2019s projected value, but only '+D.beta0+' of its edge over average counts (how much draft edges held up in '+calTxt+').</li>'+
 '<li><b>Each week:</b> real points per game blend in with projections, and the roster edge is trusted more ('+D.beta_now+' now).</li>'+
-(LAST<D.cur?'<li><b>Week '+D.cur+' (in progress):</b> points already scored count; players whose game is over keep their real points, players in a game under way keep their points so far plus the rest of their projection scaled by the game time left, and only players still to play are simulated.</li>':'')+'<li><b>Rest of season:</b> simulated '+D.sims.toLocaleString("en-US")+' times; every score varies by \u00b1'+f1(D.sd_noise)+' pts, plus a hidden boost or drag per team (\u00b1'+f1(D.tau_now)+' now).</li>'+
+(D.final?'':(LAST<D.cur?'<li><b>Week '+D.cur+' (in progress):</b> points already scored count; players whose game is over keep their real points, players in a game under way keep their points so far plus the rest of their projection scaled by the game time left, and only players still to play are simulated.</li>':''))+(D.final?'<li><b>Regular season:</b> weeks 1\u2013'+D.reg_end+' are complete. The field is the standings. No later week is simulated.</li>':'<li><b>Rest of season:</b> simulated '+D.sims.toLocaleString("en-US")+' times; every score varies by \u00b1'+f1(D.sd_noise)+' pts, plus a hidden boost or drag per team (\u00b1'+f1(D.tau_now)+' now).</li>')+
 '<li><b>Injuries:</b> in each simulated week a healthy player can start missing games (about '+Math.round(100*(hz.RB||0))+'% chance per game at QB/RB/WR/TE, from Sleeper game logs 2021\u201325) for 1 game up to the rest of the season; the best lineup re-forms from the bench or waivers, so depth matters.</li></ul>';
-if(cp)h.push('<section class="odds repodds" data-k="po"><h2>Playoff odds through the season</h2><p class="cap">Each point is the Power Rankings simulation rerun with only what was known after that week (W'+D.cur+'* = now). Tap a team to spotlight it'+(opt.link?'; method on the <a href="'+esc(opt.link)+'">Power Rankings</a> tab':'')+'. '+recNote+'</p>');
+if(D.final){var capFinal='Each point reruns the simulation with only what was known after that week. The last point is the final field after week '+D.reg_end+', not a simulation. '+recNote;
+if(cp)h.push('<section class="odds repodds" data-k="po"><h2>Playoff odds through the season</h2><p class="cap">'+capFinal+(opt.link?' Method on the <a href="'+esc(opt.link)+'">Power Rankings</a> tab.':'')+'</p>');
+else h.push('<section class="odds" data-k="po"><h2>Odds through the season</h2><p class="cap">'+capFinal+'</p>');
+}else if(cp)h.push('<section class="odds repodds" data-k="po"><h2>Playoff odds through the season</h2><p class="cap">Each point is the Power Rankings simulation rerun with only what was known after that week (W'+D.cur+'* = now). Tap a team to spotlight it'+(opt.link?'; method on the <a href="'+esc(opt.link)+'">Power Rankings</a> tab':'')+'. '+recNote+'</p>');
 else h.push('<section class="odds" data-k="po"><h2>Odds through the season</h2><p class="cap">Each point reruns the simulation with only what was known after that week. Pre-draft = '+(noKeep?'before the draft':'keepers only')+'; Pre = after the draft; W'+D.cur+'* = now (week '+D.cur+' in progress). Hover or tap a team to spotlight it. '+recNote+'</p>');
 if(NB)h.push('<div class="seg"><button type="button" aria-pressed="true" onclick="powerOdds(this,\'po\')">Playoff %</button><button type="button" aria-pressed="false" onclick="powerOdds(this,\'bye\')">Bye %</button></div>');
 h.push('<div class="ocw" data-key="'+esc(KEY)+'" data-m="'+isMob()+'" data-c="'+(cp?1:0)+'">'+OB[KEY](isMob(),cp)+'</div><div class="ol">');
@@ -127,7 +130,7 @@ var rows=T.map(function(t){var nums=H.map(function(h){return stAt(h,t.rid)}).fil
 return {t:t,now:nums.length?nums[nums.length-1]:null,chg:nums.length>1?nums[nums.length-1]-nums[0]:null}});
 rows.sort(function(a,b){return (b.chg==null?-1e9:b.chg)-(a.chg==null?-1e9:a.chg)});
 function sg(v){if(v==null)return "\u2014";var r=Math.round(v*10)/10;return (r>0?"+":r<0?"\u2212":"")+Math.abs(r).toFixed(1)}
-var h='<section><h2>Strength trend</h2><p class="cap">Projected points per week for the rest of the regular season after each completed week. The last point is the current strength, '+(D.cur>=D.reg_end?'which is this week, the last one left.':'which leaves the in-progress week out of that average.')+' The scale is the same for every team, so a rising line is a roster getting stronger.</p>';
+var h='<section><h2>Strength trend</h2><p class="cap">'+(D.final?'Projected points per week for the rest of the regular season after each completed week that still had a game ahead. It stops there. The ranking table is the points actually scored.':'Projected points per week for the rest of the regular season after each completed week. The last point is the current strength, '+(D.cur>=D.reg_end?'which is this week, the last one left.':'which leaves the in-progress week out of that average.')+' The scale is the same for every team, so a rising line is a roster getting stronger.')+'</p>';
 h+='<div class="scroll"><table><thead><tr><th>Team</th><th>Trend</th><th>Now</th><th>Since week '+H[0].week+'</th></tr></thead><tbody>';
 rows.forEach(function(x){h+='<tr><td>'+named(x.t)+'</td><td>'+spark(x.t)+'</td><td>'+(x.now==null?"\u2014":f1(x.now))+'</td><td>'+sg(x.chg)+'</td></tr>'});
 return h+"</tbody></table></div></section>"}
@@ -148,7 +151,7 @@ function note(t){
  if(t.playoff>=5)return "Long shot";
  return "Playing spoiler"}
 var h=[];
-h.push('<h1>'+esc(TITLE)+' power rankings: Week '+D.cur+'</h1>');
+h.push('<h1>'+esc(TITLE)+' power rankings'+(D.final?' after week '+D.reg_end:': Week '+D.cur)+'</h1>');
 h.push('<p class="asof">Snapshot as of '+esc(ptTime(D.asof))+'.'+(window.PODCAST_STANDALONE?'':' Use Refresh to regenerate all four leagues. The scheduled update also rewrites this view.')+'</p>');
 
 /* ---- odds through the season first (chart, toggle, legend, then how the odds are built) */
@@ -205,46 +208,48 @@ var hole=byAp.filter(function(t){return t.playoff<30})[0];
 var bub=T.slice().sort(function(a,b){return Math.abs(a.playoff-50)-Math.abs(b.playoff-50)})[0];
 h.push('<section class="quick"><h2>The headlines</h2><ul>');
 function spotPhrase(t){return t.elim?"eliminated":spotText(t,"po",true)}
-h.push('<li>No. 1: '+who(top)+', '+rec(top.w,top.l,top.t)+', '+(top.elim?"eliminated from the playoffs":spotPhrase(top)+" to make the playoffs")+', '+pc(top.title)+' to win it all.</li>');
+h.push('<li>No. 1: '+who(top)+', '+rec(top.w,top.l,top.t)+', '+(top.elim?"eliminated from the playoffs":spotPhrase(top)+" to make the playoffs")+', '+(top.title==null?"title not decided":pc(top.title)+" to win it all")+'.</li>');
 if(hole)h.push('<li>Best roster in a hole: '+who(hole)+', '+ord(byAp.indexOf(hole)+1)+' in strength but '+rec(hole.w,hole.l,hole.t)+': '+(hole.elim?"eliminated":spotPhrase(hole)+" playoff odds")+'.</li>');
-h.push('<li>Bubble: '+who(bub)+', '+spotPhrase(bub)+'.</li>');
+if(!D.final)h.push('<li>Bubble: '+who(bub)+', '+spotPhrase(bub)+'.</li>');
 function se(t){return t.playoff-t.po_neutral}
 function sg(v){var r=Math.round(v*10)/10;return (r>0?"+":r<0?"\u2212":"")+Math.abs(r).toFixed(1)}
-var e0=bySos[0],e1=bySos[bySos.length-1];
-h.push('<li>Schedule left: easiest for '+who(e0)+' ('+sg(se(e0))+' playoff pts), hardest for '+who(e1)+' ('+sg(se(e1))+').</li>');
+if(!D.final&&T.some(function(t){return t.left&&t.left.length})){var e0=bySos[0],e1=bySos[bySos.length-1];
+h.push('<li>Schedule left: easiest for '+who(e0)+' ('+sg(se(e0))+' playoff pts), hardest for '+who(e1)+' ('+sg(se(e1))+').</li>');}
 h.push('</ul></section>');
 
 /* ---- power table */
 var tS=tiers(T.map(function(t){return t.strength}),true);
 var pw=D.pw;
 var span=D.cur<D.reg_end?'weeks '+(D.cur+1)+'\u2013'+D.reg_end:'week '+D.cur+', the last regular-season week';
-h.push('<section><h2>Power rankings</h2><p class="cap">Ranked by a blend of team strength ('+Math.round(pw.strength*100)+'%: chance to beat a random league opponent each week, '+span+'), playoff odds ('+Math.round(pw.playoff*100)+'%), odds of finishing 1st ('+Math.round(pw.first*100)+'%) and title odds ('+Math.round(pw.title*100)+'%). Odds come from '+D.sims.toLocaleString("en-US")+' simulated seasons.'+(HASBEN?' Ben\u2019s rank is Ben\u2019s own list.':'')+'</p>');
-h.push('<div class="scroll"><table><thead><tr><th>Rank</th>'+(HASBEN?'<th>Ben\u2019s rank</th>':'')+'<th>Team</th><th>Manager</th><th>Record</th><th>Points for</th><th>Strength (pts/wk)</th><th>Proj. record</th><th>Playoff %</th><th>1st place %</th><th>Title %</th><th>Note</th></tr></thead><tbody>');
+h.push('<section><h2>Power rankings</h2><p class="cap">'+(D.final?'Ranked by regular-season strength only: points per game over weeks 1\u2013'+D.reg_end+', which is also the chance that week beat a random opponent. Playoff, bye, and 1st-place rates are the final standings. The title stays blank until the winners bracket names a champion.':('Ranked by a blend of team strength ('+Math.round(pw.strength*100)+'%: chance to beat a random league opponent each week, '+span+'), playoff odds ('+Math.round(pw.playoff*100)+'%), odds of finishing 1st ('+Math.round(pw.first*100)+'%) and title odds ('+Math.round(pw.title*100)+'%). Odds come from '+D.sims.toLocaleString("en-US")+' simulated seasons.'))+(HASBEN?' Ben\u2019s rank is Ben\u2019s own list.':'')+'</p>');
+h.push('<div class="scroll"><table><thead><tr><th>Rank</th>'+(HASBEN?'<th>Ben\u2019s rank</th>':'')+'<th>Team</th><th>Manager</th><th>Record</th><th>Points for</th><th>Strength (pts/wk)</th><th>'+(D.final?'Final record':'Proj. record')+'</th><th>Playoff %</th><th>1st place %</th><th>Title %</th><th>Note</th></tr></thead><tbody>');
 T.forEach(function(t,i){var po=t.elim?spotHTML(t,"po",true):pill(spotHTML(t,"po",true),ptier(t.playoff,67,33));
-h.push('<tr><td>'+t.rank+'</td>'+(HASBEN?'<td>'+(BEN[t.rid]||'\u2013')+'</td>':'')+'<td>'+esc(t.name)+'</td><td>'+esc(t.user)+'</td><td>'+rec(t.w,t.l,t.t)+'</td><td>'+f1(t.pf)+'</td><td>'+pill(f1(t.strength),tS[i])+'</td><td>'+pr(t)+'</td><td class="po">'+po+spotLine(t,"po")+'</td><td>'+pill(pc(t.first),ptier(t.first,20,5))+'</td><td>'+pill(pc(t.title),ptier(t.title,15,5))+'</td><td class="nt">'+note(t)+'</td></tr>')});
+h.push('<tr><td>'+t.rank+'</td>'+(HASBEN?'<td>'+(BEN[t.rid]||'\u2013')+'</td>':'')+'<td>'+esc(t.name)+'</td><td>'+esc(t.user)+'</td><td>'+rec(t.w,t.l,t.t)+'</td><td>'+f1(t.pf)+'</td><td>'+pill(f1(t.strength),tS[i])+'</td><td>'+(D.final?rec(t.w,t.l,t.t):pr(t))+'</td><td class="po">'+po+spotLine(t,"po")+'</td><td>'+pill(pc(t.first),ptier(t.first,20,5))+'</td><td>'+(t.title==null?'\u2014':pill(pc(t.title),ptier(t.title,15,5)))+'</td><td class="nt">'+note(t)+'</td></tr>')});
 h.push('</tbody></table></div></section>');
 
 
 /* ---- projected finish */
-h.push('<section><h2>Projected finish</h2><p class="cap">Where each team finished across the simulations. The number is the average final standing.</p>');
+h.push('<section><h2>'+(D.final?'Final standing':'Projected finish')+'</h2><p class="cap">'+(D.final?'Final regular-season standing. The bar is the playoff field from that standing, not a simulation.':'Where each team finished across the simulations. The number is the average final standing.')+'</p>');
 h.push('<div class="lg">'+(NB?'<span><i class="success"></i>Bye (seed '+rng(1,NB)+')</span>':'')+'<span><i class="warning"></i>Playoffs (seed '+rng(NB+1,D.nplay)+')</span><span><i></i>Out</span></div><div class="bars stk">');
 T.forEach(function(t){var by_=t.bye,p3=t.playoff-t.bye,out=100-t.playoff;
 h.push('<div class="bar" title="'+esc(t.name)+': bye '+esc(spotText(t,"bye",true))+', playoffs '+esc(spotText(t,"po",true))+(t.scenario?". "+t.scenario:"")+'"><span class="bl">'+esc(t.name)+'</span><span class="bt"><span class="bf success" style="width:'+by_.toFixed(1)+'%"></span><span class="bf warning" style="width:'+p3.toFixed(1)+'%"></span><span class="bf danger" style="width:'+out.toFixed(1)+'%"></span></span><span class="bv">'+ord(Math.round(t.avgfin))+'</span></div>')});
 h.push('</div></section>');
 
-/* ---- schedule */
+/* ---- schedule (nothing left once the regular season is over) */
+if(!D.final&&T.some(function(t){return t.left&&t.left.length})){
 var tO=tiers(bySos.map(function(t){return t.sos}),false);
 h.push('<section><h2>Remaining schedule: easiest to hardest</h2><p class="cap">'+(D.cur>=D.reg_end?'Week '+D.cur:'Weeks '+D.cur+'\u2013'+D.reg_end)+'. Opponent strength = each opponent\u2019s projected points in the week they meet. Schedule effect = playoff % on the real schedule minus playoff % with random opponents each week.</p>');
 h.push('<div class="scroll"><table><thead><tr><th>Rank</th><th>Team</th><th>Record</th><th>Opp. strength (pts/wk)</th><th>Opp. record</th><th>Schedule effect (playoff pts)</th><th>Toughest game left</th></tr></thead><tbody>');
 bySos.forEach(function(t,i){var hard=t.left.slice().sort(function(a,b){return b.mu-a.mu})[0];
 h.push('<tr><td>'+(i+1)+'</td><td>'+esc(t.name)+'</td><td>'+rec(t.w,t.l,t.t)+'</td><td>'+pill(f1(t.sos),tO[i])+'</td><td>'+t.opp_w+'-'+t.opp_l+'</td><td>'+pill(sg(se(t)),se(t)>=1?"success":se(t)<=-1?"danger":"warning")+'</td><td>Week '+hard.week+' vs '+esc(by[hard.opp].name)+'</td></tr>')});
 h.push('</tbody></table></div></section>');
+}
 
 /* ---- methodology */
 h.push('<section><h2>Methodology</h2><ul class="meth">'+
 '<li><b>Strength:</b> each player = his points per game this season, weighted by games played (gp \u00f7 (gp + '+D.g0+'), so 50% at '+D.g0+' games), plus his Sleeper projection that week for the rest; a team = its best lineup from the current roster, so points from players now hurt, traded or dropped don\u2019t count. Byes, this week\u2019s Out/IR tags and long-term injuries count as zero.</li>'+
-'<li><b>Standings:</b> wins, then points for. Top '+D.nplay+' of '+(D.nteams||T.length)+' make it; '+(NB?(NB>1?'seeds ':'seed ')+rng(1,NB)+' '+(NB>1?'get':'gets')+' a bye; ':'')+'Sleeper\u2019s fixed bracket (no reseeding)'+(D.bracket?': '+D.bracket.filter(function(x){return x.r===1}).map(function(x){return [x.a,x.b].map(function(v){return +v.replace("seed ","")}).sort(function(p,q){return p-q}).join("v")}).join(", ")+' in round 1':'')+'; title odds simulate weeks '+D.pstart+'\u2013'+D.end+'.</li>'+
-'<li><b>Odds and simulation:</b> see the bullets above the odds chart. Week '+D.cur+' keeps points already scored.</li>'+
+'<li><b>Standings:</b> wins, then points for. Top '+D.nplay+' of '+(D.nteams||T.length)+' make it; '+(NB?(NB>1?'seeds ':'seed ')+rng(1,NB)+' '+(NB>1?'get':'gets')+' a bye; ':'')+'Sleeper\u2019s fixed bracket (no reseeding)'+(D.bracket?': '+D.bracket.filter(function(x){return x.r===1}).map(function(x){return [x.a,x.b].map(function(v){return +v.replace("seed ","")}).sort(function(p,q){return p-q}).join("v")}).join(", ")+' in round 1':'')+(D.final?'. The title is blank until that bracket names a champion.':'; title odds simulate weeks '+D.pstart+'\u2013'+D.end+'.')+'</li>'+
+'<li><b>Odds and simulation:</b> '+(D.final?'Weeks 1\u2013'+D.reg_end+' are complete, so the current rates are the standings. Earlier chart points are the simulation from when games remained.':'see the bullets above the odds chart. Week '+D.cur+' keeps points already scored.')+'</li>'+
 '<li><b>Caveat:</b> projections and injury timelines are estimates; future trades aren\u2019t modeled and waiver pickups only fill in for injuries. Data: Sleeper.</li></ul></section>');
 h.push(stakeSection(D,T,by));
 h.push(trendSection(D,T));
