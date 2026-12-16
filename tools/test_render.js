@@ -28,9 +28,18 @@ context.initReport("best");
 
 function fail(msg) { console.error("RENDER FAIL: " + msg); process.exit(1); }
 function has(id) { return (ids[id] && ids[id].innerHTML) || ""; }
-const kick = has("best-t-kick"), starters = has("best-t-starters"), def = has("best-t-def");
+const kick = has("best-t-kick"), starters = has("best-t-starters"), def = has("best-t-def"), qb = has("best-t-qb");
 const flex = has("best-t-flex"), waiver = has("best-t-waiver"), bench = has("best-t-bench");
-if (!kick.includes(">Weather<") || !starters.includes(">Weather<") || !def.includes(">Weather<") || !flex.includes(">Weather<")) fail("weather header missing");
+if (!kick.includes(">Weather<") || !starters.includes(">Weather<") || !def.includes(">Weather<") || !flex.includes(">Weather<") || !qb.includes(">Weather<")) fail("weather header missing");
+if (!qb.includes(">Pass yds line<") || !qb.includes(">Pass TD line<") || !qb.includes(">Rush yds line<") || !qb.includes(">Int line<") || !qb.includes(">Anytime TD (DK)<")) fail("quarterback prop columns missing");
+if (!qb.includes(">275.5<") || !qb.includes(">1.5<") || !qb.includes(">0.5<") || !qb.includes(">-150<") || !qb.includes("+110 to +140")) fail("quarterback prop values missing");
+if ((qb.match(/<tr>/g) || []).length !== 4) fail("quarterback table should be 1 header + 3 rows");
+if (qb.indexOf("Quinn Sample") > qb.indexOf("River Sample") || qb.indexOf("River Sample") > qb.indexOf("Avery Sample")) fail("quarterbacks should be starter, bench, then free agents");
+if (!qb.includes(">Starter<") || !qb.includes(">Bench<") || !qb.includes(">FA<")) fail("quarterback slot labels missing");
+if (!/pill success">QB1</.test(qb)) fail("quarterback FP rank not colored");
+if (!qb.includes(">Playoff SOS<") || !qb.includes("1.05") || !qb.includes("0.88")) fail("quarterback playoff SOS missing");
+if (!qb.includes("(dome)") || !qb.includes(">Bye<")) fail("quarterback weather missing");
+if (starters.includes("Pass yds line")) fail("starters table picked up quarterback columns");
 if (!kick.includes(">FG made<") || !kick.includes(">Kicking pts<") || !kick.includes(">1.5<") || !kick.includes(">7.5<")) fail("kicker over/under columns missing");
 if ((kick.match(/<tr>/g) || []).length !== 11) fail("kicker table should be 1 header + 10 rows");
 if ((kick.match(/class="wx"/g) || []).length !== 10) fail("each kicker row needs a weather cell");
@@ -75,4 +84,4 @@ if (foot.indexOf("Jaxon Sample") < 0 || foot.indexOf("North Sample") < 0) fail("
 if (foot.indexOf("Morgan Sample") < 0 || foot.indexOf("round 1") < 0 || foot.indexOf("Parker Sample") < 0 || foot.indexOf("round 2") < 0) fail("early-round footnote missing");
 if (ids["best-keep-title"].textContent.indexOf("2027") < 0) fail("keeper title missing season");
 if (keep.includes("odds")) fail("keeper table picked up an odds chart");
-console.log("render ok: 10 kickers, weather column, lineup banner, keeper table, playoff SOS, trades, waivers");
+console.log("render ok: 10 kickers, waiver QBs, weather column, lineup banner, keeper table, playoff SOS, trades, waivers");

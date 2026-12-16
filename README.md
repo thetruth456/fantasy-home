@@ -16,6 +16,7 @@ A GitHub Action runs `python tools/update.py` on a GitHub-hosted runner, rewrite
 | Game total and spread (Defense table) | ESPN scoreboard API (DraftKings lines) | `total`, `spread`, `opptot` on `DEFENSE` rows |
 | Defense table: your DEF, then the next 8 best unrostered DEF by Sleeper projection | Sleeper, FantasyPros `dst`, ESPN | `DEFENSE` rows |
 | Kicker table: your K, then the best available unrostered K, up to 10 | Sleeper projections scored with that league's kicking settings, PrizePicks FG-made and kicking-points over/unders, FantasyPros `k` | `KICKERS` rows |
+| Waiver QBs: your QB, then every available unrostered QB Sleeper projects above zero (or who has a posted passing line) | Sleeper projections scored with that league's passing and rushing settings, Fieldwork pass yards / pass TDs / rush yards / interceptions / anytime TD, FantasyPros `qb` | `QBS` rows |
 | Weather column on every player table | ESPN stadium and kickoff, Open-Meteo hourly forecast | `wx` on each row |
 | Quick read, league setup, notes, "as of" line, titles | generated from the data above | `META` in each data file |
 
@@ -62,6 +63,16 @@ Each league has a Kickers table below Defense: your kickers (starter, then bench
 * Fieldwork does not post kicker markets. FG made and Kicking pts are the PrizePicks two-way over/under (standard line). Alternate "demon" and "goblin" prices, and over-only prices, are not used. Kicking points are 3 per field goal and 1 per extra point. When both lines are posted, extra points are kicking points minus 3 times field goals, and the field-goal line is spread across Sleeper's distance mix, then scored with this league's settings. A single line scales that Sleeper shape so the posted stat matches. Miss penalties are not in the markets and are not deducted. If a line is missing, or the two lines cannot be field goals and extra points, or Sleeper has no distance mix for an uneven league, that cell is a dash.
 * FP rank is the FantasyPros weekly kicker rank (`k.php`), colored inside this table only.
 
+### Waiver QBs
+
+Each league has a Waiver QBs table below Kickers and above Starters: your quarterbacks (starter, then bench), then every available unrostered quarterback (`QBS` in the data file, `<key>-t-qb` on the page).
+
+* Your own quarterbacks stay on the table even on a bye or after they have played, so the wire can be compared with the quarterback already rostered.
+* Availability matches the waiver flex list: not rostered anywhere, has a team, the game is not complete, and the player is not Out, IR, PUP, Sus, NA, or Doubtful. There is no top-N cutoff. A quarterback Sleeper projects at zero, with no posted passing line, is left off. The row would be empty, and he is not a pickup this week. Anyone with a projection above zero, or a posted passing-yard or passing-TD line, is included.
+* Sleeper proj is the Sleeper stat line scored with this league's settings. Prop-implied pts uses only the posted Fieldwork lines, scored with this league's own rates: passing yards at `pass_yd`, passing TDs at `pass_td`, interceptions at `pass_int`, rushing yards at `rush_yd`, and the anytime-TD probability at `rush_td` (the quarterback scoring the touchdown, not throwing it). A missing line is left out. It is not filled in as zero, and the cell is a dash. Fumbles and yardage bonuses are not in these lines. The skill-player formula (0.1 per yard, 1 per reception, 6 times the anytime-TD probability) is not used for this column.
+* Pass yds, Pass TDs, Rush yds and Int are the Fieldwork consensus lines. Anytime TD is the DraftKings price, with the range across books when they differ, the same cell the other tables use.
+* FP rank is the FantasyPros weekly quarterback rank (`qb.php`), colored inside this table only.
+
 ### Top keepers (Best League and Oopsilons only)
 
 Best League and Oopsilons weekly reports have a Top keepers section after the waiver table and before league setup (`KEEPERS` in the data file, `<key>-t-keep` on the page). ZBT and SpaceX do not. It is the keep list for next season, from current rosters. The same `python tools/update.py` run fills it. The section stays inside the encrypted weekly report.
@@ -72,7 +83,7 @@ Best League and Oopsilons weekly reports have a Top keepers section after the wa
 
 ### Weather column
 
-Every weekly-report player table (flex, defense, kickers, starters, bench, waivers) has a Weather column. It is the Open-Meteo model forecast for the kickoff hour, at the stadium on that week's ESPN schedule. It is not a station observation, including after the game has started. Neutral and international games use that stadium, not the home team's city. Both teams in a game share one forecast. Results are cached under `.cache/` for 45 minutes and requested in one batch per run.
+Every weekly-report player table (flex, defense, kickers, waiver QBs, starters, bench, waivers) has a Weather column. It is the Open-Meteo model forecast for the kickoff hour, at the stadium on that week's ESPN schedule. It is not a station observation, including after the game has started. Neutral and international games use that stadium, not the home team's city. Both teams in a game share one forecast. Results are cached under `.cache/` for 45 minutes and requested in one batch per run.
 
 * Outdoor: temperature °F, wind mph, conditions, plus precipitation chance when it is at least 30% and amount when it is at least 0.05 in.
 * `(dome)` is a confirmed fixed roof (Allegiant, Caesars Superdome, Ford Field, U.S. Bank). No outdoor numbers are shown.

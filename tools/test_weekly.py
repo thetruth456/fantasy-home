@@ -160,6 +160,185 @@ class Scoring(unittest.TestCase):
         got = pr.get("Pat Skill", "GB")
         self.assertAlmostEqual(got["pp"], 80 * 0.1 + 6 * (120 / 220))
         self.assertEqual(got["rush"], "80")
+        self.assertEqual(got["py"], build.DASH)
+        self.assertIsNone(got["_pyn"])
+
+
+FOUR_PT = dict(pass_yd=0.04, pass_td=4.0, pass_int=-2.0, rush_yd=0.1, rush_td=6.0, rec=0.5)
+SIX_PT = dict(FOUR_PT, pass_td=6.0, pass_int=-1.0, rec=1.0)
+
+
+def _fw_book(rows):
+    """rows: (name, team, py, pt, rush, ints, atd_odds). None skips that market."""
+    players, cell, quote = [], [], []
+
+    def put(cells, market, consensus, line, odds=0, book="dk"):
+        quote.append([book, 0, 0 if line is None else line, 0, 0, odds])
+        cell.append([consensus, None, None, None, [len(quote) - 1]])
+        cells[market] = len(cell) - 1
+
+    for name, team, py, pt, rush, inn, atd in rows:
+        cells = {}
+        if py is not None:
+            put(cells, "player_pass_yds", py, py)
+        if pt is not None:
+            put(cells, "player_pass_tds", pt, pt)
+        if rush is not None:
+            put(cells, "player_rush_yds", rush, rush)
+        if inn is not None:
+            put(cells, "player_pass_interceptions", inn, inn)
+        if atd is not None:
+            put(cells, "player_anytime_td", None, None, atd, "draftkings")
+        players.append({"name": name, "team": team, "position": "QB", "cells": cells})
+    return build.Props({"players": players, "cell": cell, "quote": quote}, {})
+
+
+class Quarterbacks(unittest.TestCase):
+    def test_prop_implied_uses_league_passing_rates(self):
+        props = _fw_book([("Pat Passer", "GB", 250, 1.5, 20, 0.5, -120)])
+        raw = props.get("Pat Passer", "GB")
+        ip = 120 / 220
+        self.assertEqual(raw["py"], "250")
+        self.assertEqual(raw["pt"], "1.5")
+        self.assertEqual(raw["ints"], "0.5")
+        self.assertEqual(raw["rush"], "20")
+        self.assertAlmostEqual(raw["_ip"], ip)
+        # The skill baseline still ignores passing lines. A rush line plus anytime TD keeps the old formula.
+        self.assertAlmostEqual(raw["pp"], 20 * 0.1 + 6 * ip)
+        four = 250 * 0.04 + 1.5 * 4 + 0.5 * -2 + 20 * 0.1 + ip * 6
+        six = 250 * 0.04 + 1.5 * 6 + 0.5 * -1 + 20 * 0.1 + ip * 6
+        self.assertAlmostEqual(build.qb_prop_implied(FOUR_PT, raw), four)
+        self.assertAlmostEqual(build.qb_prop_implied(SIX_PT, raw), six)
+        self.assertAlmostEqual(six - four, 3.5)  # 1.5 TDs * 2, and 0.5 ints * 1
+        # Half PPR vs full PPR does not change a QB score when no reception line is posted.
+        self.assertAlmostEqual(build.qb_prop_implied(dict(FOUR_PT, rec=1.0), raw), four)
+        # A posted 0 rate is used. A missing key falls back, and a missing line is not treated as zero.
+        self.assertAlmostEqual(build.qb_prop_implied(dict(FOUR_PT, pass_td=0), raw), four - 1.5 * 4)
+        self.assertAlmostEqual(build.qb_prop_implied({}, raw), 250 * 0.04 + 1.5 * 4 + 0.5 * -1 + 20 * 0.1 + ip * 6)
+        no_int = _fw_book([("Pat Passer", "GB", 250, 1.5, 20, None, -120)]).get("Pat Passer", "GB")
+        self.assertAlmostEqual(build.qb_prop_implied(FOUR_PT, no_int), four - 0.5 * -2)
+        self.assertIsNone(build.qb_prop_implied(FOUR_PT, _fw_book([("Pat Passer", "GB", None, None, 40, None, -120)]).get("Pat Passer", "GB")))
+        self.assertIsNone(build.qb_prop_implied(FOUR_PT, {}))
+
+    def test_lists_every_available_qb_and_keeps_mine_first(self):
+        book = _fw_book([
+            ("Starter Sample", "MIN", 250, 1.5, 20, 0.5, -120),
+            ("Free Sample", "GB", 240, 1.5, 10, 0.5, -110),
+            ("Zero Sample", "IND", 180, 1.5, 5, 0.5, -130),
+        ])
+        proj = [
+            _player("qb-me", "Starter Sample", "QB", "MIN", dict(pass_yd=200, pass_td=1)),
+            _player("qb-bn", "Bench Sample", "QB", "TEN", dict(pass_yd=50)),
+            _player("qb-free", "Free Sample", "QB", "GB", dict(pass_yd=240, pass_td=1)),
+            _player("qb-other", "Other Roster", "QB", "KC", dict(pass_yd=400, pass_td=3)),
+            _player("qb-out", "Out Sample", "QB", "GB", dict(pass_yd=300, pass_td=2), "Out"),
+            _player("qb-dbt", "Doubt Sample", "QB", "DET", dict(pass_yd=280, pass_td=2), "Doubtful"),
+            _player("qb-done", "Played Sample", "QB", "BAL", dict(pass_yd=260, pass_td=2)),
+            _player("qb-bye", "Bye Sample", "QB", "PIT", dict(pass_yd=240, pass_td=2)),
+            _player("qb-zero", "Zero Sample", "QB", "IND", {}),
+            _player("qb-empty", "Empty Sample", "QB", "JAX", {}),
+            _player("qb-q", "Quest Sample", "QB", "SEA", dict(pass_yd=100), "Questionable"),
+        ]
+        games = {
+            "MIN": ({"status": "pre_game"}, "vs", "BUF", "Mon"),
+            "KC": ({"status": "pre_game"}, "vs", "NYJ", "Sun"),
+            "GB": ({"status": "pre_game"}, "at", "MIN", "Sun"),
+            "DET": ({"status": "pre_game"}, "at", "MIA", "Sun"),
+            "BAL": ({"status": "complete"}, "vs", "JAX", "Thu"),
+            "IND": ({"status": "pre_game"}, "vs", "DAL", "Sun"),
+            "JAX": ({"status": "pre_game"}, "at", "BAL", "Sun"),
+            "SEA": ({"status": "pre_game"}, "vs", "ARI", "Sun"),
+        }
+        for i, yards in enumerate(range(220, 100, -10)):
+            team = "T%d" % i
+            proj.append(_player("qb-fa-%d" % yards, "Fa%d Sample" % yards, "QB", team, dict(pass_yd=yards)))
+            games[team] = ({"status": "pre_game"}, "vs", "AAA", "Sun")
+        fp = build.FPRanks({"qb": [{"player_name": "Starter Sample", "rank_ecr": 4, "player_team_id": "MIN"}],
+                            "k": [{"player_name": "Starter Sample", "rank_ecr": 4, "player_team_id": "MIN"}]})
+        wx = {"MIN": "(dome)", "GB": "40\u00b0F, 8 mph, Clear"}
+        d = _league(FOUR_PT, ["qb-me"] + ["0"] * 8, ["qb-me", "qb-bn"], proj, games, wx,
+                    extra_roster=["qb-other"], fp=fp, props=book)
+        qs = d["QBS"]
+        names = [r["name"] for r in qs]
+        self.assertEqual(names[:2], ["Starter Sample", "Bench Sample"])
+        self.assertEqual(qs[0]["slot"], "QB")
+        self.assertEqual(qs[1]["slot"], "BN")
+        self.assertEqual(qs[1]["status"], "Bye")
+        banned = {"Other Roster", "Out Sample", "Doubt Sample", "Played Sample", "Bye Sample", "Empty Sample"}
+        self.assertTrue(banned.isdisjoint(names))
+        fa = [r for r in qs if r["slot"] == "WAIVER"]
+        self.assertEqual(len(fa), 15)  # 12 projected, Free Sample, Zero Sample (line, no projection), Quest Sample
+        self.assertIn("Zero Sample", names)
+        self.assertIn("Quest Sample", names)
+        self.assertEqual([r["name"] for r in fa[:2]], ["Free Sample", "Zero Sample"])
+        free = fa[0]
+        ip = 110 / 210
+        expect = round(240 * 0.04 + 1.5 * 4 + 0.5 * -2 + 10 * 0.1 + ip * 6, 3)
+        self.assertAlmostEqual(free["pp"], expect)
+        self.assertEqual(free["py"], "240")
+        self.assertEqual(free["pt"], "1.5")
+        self.assertEqual(free["ints"], "0.5")
+        self.assertEqual(free["wx"], "40\u00b0F, 8 mph, Clear")
+        mine = qs[0]
+        self.assertEqual(mine["fp"], "QB4")
+        self.assertEqual(mine["py"], "250")
+        self.assertEqual(mine["wx"], "(dome)")
+        self.assertAlmostEqual(mine["pp"], round(build.qb_prop_implied(FOUR_PT, book.get("Starter Sample", "MIN")), 3))
+        self.assertTrue(all(not str(k).startswith("_") for r in qs for k in r))
+        # The starters table still has no QB prop score. Lineup advice for QBs stays on projection.
+        starter = next(r for r in d["STARTERS"] if r["name"] == "Starter Sample")
+        self.assertIsNone(starter["pp"])
+        self.assertNotIn("py", starter)
+        plain = [r for r in fa if r["name"].startswith("Fa")]
+        self.assertEqual(len(plain), 12)
+        self.assertTrue(all(r["pp"] is None and r["py"] == build.DASH for r in plain))
+        self.assertGreater(plain[0]["pn"], plain[-1]["pn"])
+        six = _league(SIX_PT, ["qb-me"] + ["0"] * 8, ["qb-me", "qb-bn"], proj, games, wx,
+                      extra_roster=["qb-other"], fp=fp, props=book)
+        six_pp = next(r for r in six["QBS"] if r["name"] == "Starter Sample")["pp"]
+        # 1.5 passing TDs at 6 instead of 4, and 0.5 interceptions at -1 instead of -2.
+        self.assertAlmostEqual(six_pp - mine["pp"], 3.5)
+
+    def test_previous_lines_kept_only_when_the_feed_is_down(self):
+        proj = [_player("q", "Keep Sample", "QB", "GB", dict(pass_yd=200, pass_td=1))]
+        games = {"GB": ({"status": "pre_game"}, "vs", "MIN", "Sun")}
+        prev = {("Keep Sample", "GB"): {"fp": "QB9", "wx": "old forecast", "pp": 15.5,
+                                         "py": "199", "pt": "1.5", "ints": "0.5", "rush": "12", "atd": "-130", "partial": True}}
+        kept = _league(FOUR_PT, ["q"] + ["0"] * 8, ["q"], proj, games, {"GB": None}, prev)
+        row = kept["QBS"][0]
+        self.assertEqual(row["py"], "199")
+        self.assertEqual(row["pt"], "1.5")
+        self.assertAlmostEqual(row["pp"], 15.5)
+        self.assertEqual(row["wx"], "old forecast")
+        self.assertEqual(row["fp"], "QB9")
+        fresh = _fw_book([("Keep Sample", "GB", 210, 1.5, 8, 0.5, -140)])
+        posted = _league(FOUR_PT, ["q"] + ["0"] * 8, ["q"], proj, games, {"GB": "40\u00b0F, 5 mph, Clear"}, prev, props=fresh)
+        self.assertEqual(posted["QBS"][0]["py"], "210")
+        self.assertAlmostEqual(posted["QBS"][0]["pp"], round(build.qb_prop_implied(FOUR_PT, fresh.get("Keep Sample", "GB")), 3))
+        cleared = _league(FOUR_PT, ["q"] + ["0"] * 8, ["q"], proj, games, {"GB": "40\u00b0F, 5 mph, Clear"}, prev,
+                          props=build.Props({"players": [], "cell": [], "quote": []}, {}))
+        self.assertEqual(cleared["QBS"][0]["py"], build.DASH)
+        self.assertIsNone(cleared["QBS"][0]["pp"])
+
+    def test_quick_read_names_a_clear_upgrade(self):
+        low = _player("q1", "Low Sample", "QB", "MIN", dict(pass_yd=100))
+        high = _player("q2", "High Sample", "QB", "GB", dict(pass_yd=400, pass_td=2))
+        games = {"MIN": ({"status": "pre_game"}, "vs", "BUF", "Sun"),
+                 "GB": ({"status": "pre_game"}, "at", "MIN", "Sun")}
+        book = _fw_book([
+            ("Low Sample", "MIN", 100, 0.5, 5, 0.5, 150),
+            ("High Sample", "GB", 280, 2.5, 20, 0.5, -150),
+        ])
+        d = _league(FOUR_PT, ["q1"] + ["0"] * 8, ["q1"], [low, high], games, {}, props=book)
+        bullet = [b for b in build.quick_read(d) if "quarterback" in b.lower()]
+        self.assertTrue(bullet and "High Sample" in bullet[0] and "Low Sample" in bullet[0])
+        bye = _league(FOUR_PT, ["0"] * 9, ["q1"], [low, high], games, {}, props=book)
+        # Low Sample is on the bench, not the starter, so there is no starter to compare.
+        self.assertFalse(any("quarterback" in b.lower() for b in build.quick_read(bye)))
+        bench_bye = _player("q1", "Low Sample", "QB", "PIT", dict(pass_yd=100))
+        started = _league(FOUR_PT, ["q1"] + ["0"] * 8, ["q1"], [bench_bye, high], {"GB": games["GB"]}, {}, props=book)
+        bye_line = [b for b in build.quick_read(started) if "on bye" in b]
+        self.assertTrue(bye_line and "High Sample" in bye_line[0])
 
 
 class WeatherFormat(unittest.TestCase):
@@ -322,7 +501,7 @@ def _player(pid, name, pos, team, stats=None, inj=None):
         player_id=pid, team=team, stats=stats or {}, player=dict(position=pos, injury_status=inj))
 
 
-def _league(scoring, starters, players, proj, games, wx, prev=None, extra_roster=None, fp=None, kicker_props=None):
+def _league(scoring, starters, players, proj, games, wx, prev=None, extra_roster=None, fp=None, kicker_props=None, props=None):
     rp = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DEF"]
     me_players = list(players)
     rost = [dict(owner_id="user", roster_id=1, starters=starters, players=me_players, reserve=[],
@@ -343,7 +522,7 @@ def _league(scoring, starters, players, proj, games, wx, prev=None, extra_roster
                stats={}, games=games, wx=wx, kicker_props=kicker_props)
     if fp is None:
         fp = build.FPRanks({"k": [{"player_name": "Starter Sample", "rank_ecr": 4, "player_team_id": "MIN"}]})
-    return build.build_league(ctx, bundle, "user", None, fp, "half-point-ppr-flex", prev or {})
+    return build.build_league(ctx, bundle, "user", props, fp, "half-point-ppr-flex", prev or {})
 
 
 class Kickers(unittest.TestCase):
@@ -487,6 +666,9 @@ class Text(unittest.TestCase):
         self.assertIn("(roof ?)", notes)
         self.assertIn("PrizePicks", notes)
         self.assertIn("two-way over/under", notes)
+        self.assertIn("Quarterbacks", notes)
+        self.assertIn("pass_td", notes)
+        self.assertIn("pass_int", notes)
         self.assertNotIn("Fieldwork does not post kicker props", notes)
         self.assertIn("50-59", notes)
         cap = build.waiver_caption([{"pos": "WR"}, {"pos": "RB"}])
@@ -511,6 +693,11 @@ class Pages(unittest.TestCase):
             for k in keys:
                 self.assertIn('id="%s-kickers"' % k, text)
                 self.assertIn('id="%s-t-kick"' % k, text)
+                self.assertIn('id="%s-qbs"' % k, text)
+                self.assertIn('id="%s-t-qb"' % k, text)
+                self.assertIn("Waiver QBs", text)
+                self.assertLess(text.find('id="%s-kickers"' % k), text.find('id="%s-qbs"' % k))
+                self.assertLess(text.find('id="%s-qbs"' % k), text.find('id="%s-starters"' % k))
                 self.assertIn('id="%s-view-report" hidden' % k, text)
                 if k in ("best", "oops"):
                     self.assertIn('id="%s-keepers"' % k, text)
@@ -530,6 +717,8 @@ class Pages(unittest.TestCase):
         self.assertIn('data-v="power" aria-selected="true"', chunk)
         js = (ROOT / "report-core.js").read_text()
         self.assertIn("KICKERS", js)
+        self.assertIn("QBS", js)
+        self.assertIn("Pass yds line", js)
         self.assertIn("Weather", js)
         self.assertNotIn("odds", js)
 
@@ -843,6 +1032,11 @@ class Keepers(unittest.TestCase):
         d["KEEPERS"] = []
         d["META"]["keepers"] = {"for_season": 2027}
         self.assertNotEqual(update.canon(d), base)
+        d = {"META": {"week": 9}, "STARTERS": [], "BENCH": [], "WAIVER": [], "DEFENSE": [], "KICKERS": []}
+        base = update.canon(d)
+        d["QBS"] = [{"name": "Synthetic QB", "pp": 1}]
+        self.assertNotEqual(update.canon(d), base)
+        self.assertIn("QBS", update.GROUPS)
 
 
 def _bundle(pids, users=None, rosters=None):

@@ -52,7 +52,7 @@ LEAGUES = {
     "spacex": ("spacex-report.js", "1398902725940367360", "ppr-flex"),
 }
 TIME_FIELDS = ("generated", "asof", "sources")
-GROUPS = ("STARTERS", "BENCH", "WAIVER", "DEFENSE", "KICKERS", "KEEPERS")
+GROUPS = ("STARTERS", "BENCH", "WAIVER", "DEFENSE", "KICKERS", "QBS", "KEEPERS")
 
 
 # ------------------------------------------------------------------ schedule gate
@@ -434,7 +434,8 @@ def main():
             ctx["lines"] = lines if lines is not None else prev_lines
             d = build.build_league(ctx, bundle, USER_ID, props, fp, flex_page, prev_rows,
                                     (prev or {}).get("DEFENSE") if same_week else None,
-                                    (prev or {}).get("KICKERS") if same_week else None)
+                                    (prev or {}).get("KICKERS") if same_week else None,
+                                    (prev or {}).get("QBS") if same_week else None)
         except Exception as e:  # noqa: BLE001
             log("ERROR: league %s failed (%s); keeping its previous data" % (key, e))
             failed.append(key)
@@ -467,7 +468,8 @@ def main():
         sos_note = "Playoff SOS was not available for this run, so that column is a dash."
         try:
             allowed, league_avg = build.points_allowed(sched, week_stats, pos_of, score_fn, list(week_stats))
-            build.apply_sos([d["STARTERS"], d["BENCH"], d["WAIVER"], d.get("DEFENSE") or [], d.get("KICKERS") or []],
+            build.apply_sos([d["STARTERS"], d["BENCH"], d["WAIVER"], d.get("DEFENSE") or [], d.get("KICKERS") or [],
+                             d.get("QBS") or []],
                             allowed, league_avg, sched)
             sos_note = build.SOS_NOTE
         except Exception as e:  # noqa: BLE001
@@ -507,14 +509,14 @@ def main():
             weather_asof=fresh_weather_asof if fresh_weather_asof else (psrc.get("weather_asof") if same_week else None),
             kicker_props_asof=kicker_props_asof if kicker_props is not None else (psrc.get("kicker_props_asof") if same_week else None),
             ros_asof=ros_asof)
-        notes = build.notes_for(d["STARTERS"] + d["BENCH"] + d["WAIVER"] + d.get("KICKERS", []) + d.get("DEFENSE", []), overrides, week)
+        notes = build.notes_for(d["STARTERS"] + d["BENCH"] + d["WAIVER"] + d.get("KICKERS", []) + d.get("DEFENSE", []) + d.get("QBS", []), overrides, week)
         if keepers.extra_note(key):
             notes = list(notes) + [keepers.extra_note(key)]
         if sos_note:
             notes = list(notes) + [sos_note]
         META = dict(
             key=key, week=week, season=season, season_type=stype, league_id=m["league_id"], name=m["name"],
-            title="%s Week %d: roster, kickers, waiver flex options and prop tiebreakers" % (m["name"], week),
+            title="%s Week %d: roster, kickers, waiver QBs, waiver flex options and prop tiebreakers" % (m["name"], week),
             lineup=m.get("lineup"),
             quick=build.quick_read(d),
             wcap=build.waiver_caption(d["WAIVER"]),
@@ -545,6 +547,8 @@ def main():
             log("        no FantasyPros rank for %d player(s) (names not logged: Actions logs are public)" % len(unranked))
         ks = d.get("KICKERS") or []
         log("        kickers: %d (%d rostered)" % (len(ks), sum(1 for r in ks if r.get("slot") != "WAIVER")))
+        qrows = d.get("QBS") or []
+        log("        quarterbacks: %d (%d rostered)" % (len(qrows), sum(1 for r in qrows if r.get("slot") != "WAIVER")))
         noprops = [r for r in d["STARTERS"] + d["BENCH"] + d["WAIVER"] if r["pos"] in ("RB", "WR", "TE") and r["status"] not in build.SKIP_PROPS and r["pp"] is None]
         if noprops:
             log("        no prop-implied pts (missing lines) for %d player(s)" % len(noprops))
