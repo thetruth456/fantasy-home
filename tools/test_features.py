@@ -6,6 +6,7 @@ No network, no passwords, and no writes to the repo data files.
 import json
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -455,6 +456,153 @@ class Weekly(unittest.TestCase):
         self.assertEqual(pri["mode"], "priority")
         self.assertNotIn("budget", pri)
         self.assertEqual([r["priority"] for r in pri["rows"]], [1, 9])
+
+
+def _slate(pairs):
+    rows = []
+    for i, (a, b) in enumerate(pairs, 1):
+        rows.append(dict(matchup_id=i, roster_id=a, points=0))
+        rows.append(dict(matchup_id=i, roster_id=b, points=0))
+    return rows
+
+
+class FinalSeason(unittest.TestCase):
+    """Regular season ended after week 14. Week 15 is the playoff bracket, not a slate."""
+
+    def _matchups(self):
+        return {w: _slate([(1, 2), (3, 4)]) for w in range(1, 15)}
+
+    def test_last_scored_week_is_the_last_regular_week_and_week_15_is_not_read(self):
+        class Boom(dict):
+            def __getitem__(self, key):
+                if key == 15:
+                    raise AssertionError("looked up week 15")
+                return dict.__getitem__(self, key)
+
+        M = Boom(self._matchups())
+        # last scored week 14, next week 15, playoffs start at 15, no week 15 loaded.
+        self.assertTrue(power.regular_season_over(15, 15, 14, M, 4))
+        self.assertEqual(power.history_last(14, 14), 13)
+        # A full week 14 is still in season. The Monte Carlo path stays in place.
+        self.assertFalse(power.regular_season_over(14, 15, 14, M, 4))
+        self.assertFalse(power.regular_season_over(10, 15, 14, M, 4))
+        self.assertEqual(power.history_last(10, 14), 10)
+
+    def test_a_partial_playoff_slate_is_not_a_remaining_regular_season(self):
+        partial = {14: [dict(matchup_id=1, roster_id=1), dict(matchup_id=1, roster_id=2)]}
+        self.assertTrue(power.regular_season_over(14, 15, 14, partial, 4))
+        empty = {w: [] for w in range(1, 15)}
+        self.assertFalse(power.regular_season_over(1, 15, 14, empty, 4))
+        self.assertFalse(power.regular_season_over(10, 15, 14, empty, 4))
+        self.assertTrue(power.regular_season_over(14, 15, 14, empty, 4))
+        # Even a full pairing on the playoff week does not count as regular season.
+        loaded = self._matchups()
+        loaded[15] = _slate([(1, 2), (3, 4)])
+        self.assertTrue(power.regular_season_over(15, 15, 14, loaded, 4))
+
+    def test_final_rows_use_completed_weeks_and_the_actual_standings(self):
+        rec = {
+            1: power_rec(10, 4, pf=1500, pa=1100),
+            2: power_rec(9, 5, pf=1400, pa=1200),
+            3: power_rec(8, 6, pf=1300, pa=1250),
+            4: power_rec(1, 13, pf=900, pa=1600),
+        }
+        # Team 4 scored the most per game and missed the playoffs. Rank follows that,
+        # not a simulated playoff rate.
+        ppg = {1: 100.0, 2: 110.0, 3: 105.0, 4: 140.0}
+        team = {r: dict(rid=r, name="T%s" % r, user="u%s" % r) for r in rec}
+        clin = power.playoff_clinch(rec, [1, 2, 3, 4], [], 2, 1, 0)
+        rows = power.final_power_rows(team, rec, ppg, 12.0, clin, None, None, 2, 14)
+        by = {x["rid"]: x for x in rows}
+        self.assertEqual(rows[0]["rid"], 4)
+        self.assertEqual(by[4]["rank"], 1)
+        self.assertEqual(by[4]["strength"], 140.0)
+        self.assertEqual(by[4]["playoff"], 0.0)
+        self.assertTrue(by[4]["elim"])
+        self.assertEqual(by[4]["title"], 0.0)
+        self.assertEqual(by[1]["playoff"], 100.0)
+        self.assertEqual(by[1]["first"], 100.0)
+        self.assertEqual(by[1]["bye"], 100.0)
+        self.assertTrue(by[1]["clinch"])
+        self.assertTrue(by[1]["bye_clinch"])
+        self.assertIsNone(by[1]["title"])
+        self.assertIsNone(by[1]["final"])
+        self.assertEqual(by[2]["playoff"], 100.0)
+        self.assertEqual(by[2]["first"], 0.0)
+        self.assertEqual(by[2]["bye"], 0.0)
+        self.assertIsNone(by[2]["title"])
+        self.assertTrue(by[3]["elim"])
+        self.assertEqual(by[3]["playoff"], 0.0)
+        for x in rows:
+            self.assertEqual(x["left"], [])
+            self.assertIsNone(x["sos"])
+            self.assertIsNone(x["proj"])
+            self.assertIsNone(x["wk"])
+            self.assertIn(x["playoff"], (0.0, 100.0))
+            self.assertEqual(x["power"], x["ap"])
+            self.assertEqual(x["games"], 14)
+        raw = power.allplay_rate(ppg, 12.0, [1, 2, 3, 4])
+        self.assertAlmostEqual(sum(raw.values()), 200.0, places=6)
+        self.assertGreater(raw[4], raw[2])
+        self.assertGreater(raw[2], raw[1])
+        # A decided final fills the title. It does not invent one before that.
+        self.assertIsNone(power.bracket_champion([{"p": 1, "m": 5, "r": 3, "w": None, "l": None}]))
+        raw = [{"p": 1, "m": 5, "r": 3, "w": 2, "l": 1}]
+        self.assertEqual(power.bracket_champion(raw), 2)
+        decided = power.final_power_rows(team, rec, ppg, 12.0, clin, 2, (2, 1), 2, 14)
+        got = {x["rid"]: x for x in decided}
+        self.assertEqual(got[2]["title"], 100.0)
+        self.assertEqual(got[1]["title"], 0.0)
+        self.assertEqual(got[4]["title"], 0.0)
+        self.assertEqual(got[2]["final"], 100.0)
+        self.assertEqual(got[1]["final"], 100.0)
+        self.assertEqual(got[4]["final"], 0.0)
+        self.assertEqual(got[4]["rank"], 1)
+
+    def test_history_stops_before_the_playoff_week(self):
+        # last scored week == reg_end. The old history loop then read M[15].
+        asked = []
+
+        def proj(season, week, season_type):
+            if int(week) >= 15:
+                raise AssertionError("projection week %s" % week)
+            asked.append(int(week))
+            return [
+                {"player_id": "p1", "team": "AAA", "stats": {"pass_yd": 10}},
+                {"player_id": "p2", "team": "BBB", "stats": {"pass_yd": 8}},
+            ]
+
+        def stats(season, week, season_type):
+            if int(week) >= 15:
+                raise AssertionError("stats week %s" % week)
+            return []
+
+        class Boom(dict):
+            def __getitem__(self, key):
+                if int(key) >= 15:
+                    raise AssertionError("matchup week %s" % key)
+                return dict.__getitem__(self, key)
+
+        def week_rows(w):
+            return [
+                dict(matchup_id=1, roster_id=1, points=10, players=["p1"]),
+                dict(matchup_id=1, roster_id=2, points=8, players=["p2"]),
+            ]
+
+        M = Boom({w: week_rows(w) for w in range(1, 15)})
+        sched = [{"week": w, "home": "AAA", "away": "BBB"} for w in range(1, 15)]
+        players = {"p1": {"position": "QB", "team": "AAA"}, "p2": {"position": "QB", "team": "BBB"}}
+        prior = ({1: 0.0, 2: 0.0}, {1: 0.0, 2: 0.0}, None, 0.0)
+        old = power.NPATH
+        power.NPATH = 2
+        try:
+            with unittest.mock.patch.object(power.S, "sleeper_projections", proj), unittest.mock.patch.object(power.S, "sleeper_stats", stats):
+                out = power.history("2026", 14, 14, 2, ["QB"], lambda s: float(s.get("pass_yd") or 0), [1, 2], M, lambda w: [(1, 2)], sched, {}, players, 10.0, 1, prior, 0)
+        finally:
+            power.NPATH = old
+        self.assertEqual(out[-1]["week"], 13)
+        self.assertNotIn(15, asked)
+        self.assertIn(14, asked)
 
 
 class Pages(unittest.TestCase):

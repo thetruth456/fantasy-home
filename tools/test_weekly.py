@@ -340,6 +340,71 @@ class Quarterbacks(unittest.TestCase):
         bye_line = [b for b in build.quick_read(started) if "on bye" in b]
         self.assertTrue(bye_line and "High Sample" in bye_line[0])
 
+    def test_prop_implied_uses_each_leagues_ppr(self):
+        # Same lines for every league. Props.get stays on the Full PPR baseline; the report re-scores it.
+        fw = {"players": [{"name": "Pat Skill", "team": "GB", "position": "WR",
+                           "cells": {"player_rush_yds": 0, "player_reception_yds": 1,
+                                     "player_receptions": 2, "player_anytime_td": 3}}],
+              "cell": [[20, None, None, None, [0]], [80, None, None, None, [1]],
+                       [6, None, None, None, [2]], [None, None, None, None, [3]]],
+              "quote": [["dk", 0, 20, 0, 0, 0], ["dk", 0, 80, 0, 0, 0],
+                        ["dk", 0, 6, 0, 0, 0], ["draftkings", 0, 0, 0, 0, -120]]}
+        props = build.Props(fw, {})
+        raw = props.get("Pat Skill", "GB")
+        ip = 120 / 220
+        self.assertAlmostEqual(raw["pp"], 20 * 0.1 + 80 * 0.1 + 6 + 6 * ip)
+        self.assertAlmostEqual(raw["_ip"], ip)
+        half = dict(rec=0.5, rec_yd=0.1, rush_yd=0.1, rec_td=6, rush_td=6)  # Best League shape
+        full = dict(rec=1.0, rec_yd=0.1, rush_yd=0.1, rec_td=6, rush_td=6)
+
+        def scored(scoring, pos="WR", book=props):
+            pid, info, entry = _player("p1", "Pat Skill", pos, "GB")
+            rp = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DEF"]
+            starters = ["0", "0", "0", "p1", "0", "0", "0", "0", "0"]
+            bundle = dict(
+                league=dict(name="Synthetic", league_id="L", season="2026", total_rosters=12,
+                            roster_positions=rp + ["BN"], scoring_settings=scoring, settings=dict(reserve_slots=0)),
+                rosters=[dict(owner_id="user", roster_id=1, starters=starters, players=["p1"], reserve=[],
+                              settings=dict(wins=1, losses=0, fpts=10, fpts_decimal=0))],
+                users=[dict(user_id="user", display_name="Me")], matchups=[])
+            ctx = dict(week=9, players={pid: info}, proj={pid: entry}, stats={},
+                       games={"GB": ({"status": "pre_game"}, "vs", "MIN", "Sun")}, wx={})
+            d = build.build_league(ctx, bundle, "user", book, None, "ppr-flex", {})
+            rows = d["STARTERS"] + d["BENCH"] + d["WAIVER"] + d["DEFENSE"] + d["KICKERS"]
+            self.assertTrue(all(not str(k).startswith("_") for r in rows for k in r))
+            hit = [r for r in d["STARTERS"] if r["name"] == "Pat Skill"]
+            self.assertEqual(len(hit), 1)
+            return hit[0]
+
+        half_pp = round(20 * 0.1 + 80 * 0.1 + 6 * 0.5 + 6 * ip, 3)
+        full_pp = round(20 * 0.1 + 80 * 0.1 + 6 * 1.0 + 6 * ip, 3)
+        half_row, full_row = scored(half), scored(full)
+        self.assertAlmostEqual(half_row["pp"], half_pp)
+        self.assertAlmostEqual(full_row["pp"], full_pp)
+        self.assertAlmostEqual(full_row["pp"] - half_row["pp"], 3.0)  # 6 receptions * 0.5
+        # Standard pays nothing per catch. A zero rec rate must not fall back to 1.0.
+        standard = dict(half, rec=0.0)
+        self.assertAlmostEqual(scored(standard)["pp"], round(20 * 0.1 + 80 * 0.1 + 6 * ip, 3))
+        # Position reception bonus is added on top of rec, and only for that position.
+        premium = dict(half, bonus_rec_te=0.5, bonus_rec_wr=0.25)
+        self.assertAlmostEqual(scored(premium, "TE")["pp"], round(20 * 0.1 + 80 * 0.1 + 6 * (0.5 + 0.5) + 6 * ip, 3))
+        self.assertAlmostEqual(scored(premium, "WR")["pp"], round(20 * 0.1 + 80 * 0.1 + 6 * (0.5 + 0.25) + 6 * ip, 3))
+        self.assertAlmostEqual(build.prop_implied(dict(half, bonus_rec_rb=1.0), raw, "RB"),
+                               20 * 0.1 + 80 * 0.1 + 6 * (0.5 + 1.0) + 6 * ip)
+        # Anytime TD: receiving rate for WR/TE, rushing rate for RB.
+        split = dict(half, rush_td=4, rec_td=9)
+        self.assertAlmostEqual(build.prop_implied(split, raw, "RB"), 20 * 0.1 + 80 * 0.1 + 6 * 0.5 + 4 * ip)
+        self.assertAlmostEqual(build.prop_implied(split, raw, "WR"), 20 * 0.1 + 80 * 0.1 + 6 * 0.5 + 9 * ip)
+        self.assertAlmostEqual(build.prop_implied(split, raw, "TE"), 20 * 0.1 + 80 * 0.1 + 6 * 0.5 + 9 * ip)
+
+        class Kept:
+            def get(self, name, team):
+                return dict(rush="20", rec="80", recs="6", atd="-120", atdr="", pp=99.0, partial=False,
+                            _yn=80, _cn=6, _rn=20)
+
+        self.assertEqual(scored(half, book=Kept())["pp"], 99.0)
+        self.assertFalse(any(str(k).startswith("_") for k in scored(half, book=Kept())))
+
 
 class WeatherFormat(unittest.TestCase):
     def test_roofs_for_every_2026_venue_ignore_espn_indoor_flag(self):

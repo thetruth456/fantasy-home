@@ -11,7 +11,7 @@ A GitHub Action runs `python tools/update.py` on a GitHub-hosted runner, rewrite
 | Current week, rosters, lineups, opponents, game state | Sleeper API | `STARTERS`, `BENCH` rows |
 | Sleeper projections, re-scored to each league's settings | Sleeper API | `proj` / `pn` |
 | Waiver list (about 10, at least 2 WR and 2 RB, at most 14) | Sleeper free agents ranked by prop-implied pts | `WAIVER` rows |
-| Props and prop-implied pts (0.1/yd rush and rec, 1/reception, 6 x anytime-TD probability) | Fieldwork | `pp` and the line columns |
+| Props and prop-implied pts (rush and receiving yards, receptions, and anytime-TD probability, using each league's own scoring settings) | Fieldwork | `pp` and the line columns |
 | FP rank (flex rank for RB/WR/TE, position rank for QB/K/DEF) | FantasyPros consensus | `fp` |
 | Game total and spread (Defense table) | ESPN scoreboard API (DraftKings lines) | `total`, `spread`, `opptot` on `DEFENSE` rows |
 | Defense table: your DEF, then the next 8 best unrostered DEF by Sleeper projection | Sleeper, FantasyPros `dst`, ESPN | `DEFENSE` rows |

@@ -156,4 +156,27 @@ if (!scan.includes('class="pill success">In') || !scan.includes('class="pill war
 if (!scan.includes('class="gap up">+25 Omarion') || !scan.includes('class="gap dn">')) fail("points gap chips missing");
 if (!scan.includes("Not a clinch.") || !scan.includes("Root for") || !scan.includes("71.2%")) fail("likelihood or root percent missing");
 if (scan.includes("(you)") || scan.includes("kfelder")) fail("scan view highlighted a user");
+
+const done = power.buildPower(Object.assign({}, base, {
+  cur: 15, reg_end: 14, last: 14, final: true, stake: null, pstart: 15, end: 17,
+  hist: [
+    { week: 13, po: { "1": 80, "2": 20 }, bye: { "1": 40, "2": 5 }, st: { "1": 110, "2": 100 } },
+    { week: 14, live: false, final: true, po: { "1": 100, "2": 0 }, bye: { "1": 100, "2": 0 } },
+  ],
+  teams: [
+    team(1, "Free Aaron", { playoff: 100, bye: 100, first: 100, title: null, clinch: true, bye_clinch: true, elim: false, bye_elim: false, left: [], sos: null, po_neutral: 100, strength: 120, ap: 62, w: 8, l: 6, t: 0, pf: 1400 }),
+    team(2, "Cooked", { playoff: 0, bye: 0, first: 0, title: 0, clinch: false, bye_clinch: false, elim: true, bye_elim: true, left: [], sos: null, po_neutral: 0, strength: 99, ap: 38, w: 4, l: 10, t: 0, pf: 1100 }),
+  ],
+}));
+if (done.includes("at stake this week")) fail("final snapshot still has a stake table");
+if (done.includes("Remaining schedule")) fail("final snapshot still has a remaining schedule");
+if (done.includes("Schedule left")) fail("final snapshot still has a schedule headline");
+if (done.includes("in progress")) fail("final snapshot still says a week is in progress");
+if (done.includes("Bubble:")) fail("final snapshot still has a bubble");
+if (!done.includes("after week 14")) fail("final snapshot is not labeled with the last regular-season week");
+if (!done.includes("final field after week 14")) fail("odds chart does not say the field is final");
+if (!done.includes("title not decided")) fail("undecided title was shown as a percent");
+if (!done.includes("The regular season is over, so the standing is final.")) fail("playoff picture is not marked final");
+if (!done.includes("Eliminated")) fail("eliminated team missing");
+if (done.includes("(you)") || done.includes("kfelder") || done.includes('class="you"')) fail("final snapshot highlighted Kyle");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch");
