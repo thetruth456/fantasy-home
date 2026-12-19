@@ -90,6 +90,9 @@ if (luckHtml.includes("Odds through")) fail("luck page picked up the odds chart"
 if (html.includes("guaranteed spot") || html.includes("Eliminated")) fail("early-season page showed a clinch legend");
 if (html.includes("Playoff picture")) fail("picture showed before the enumeration");
 if (!html.includes("70.0%")) fail("playoff percent missing");
+if (!html.includes("Projected finish")) fail("in-season page lost Projected finish");
+if (html.includes("Final standing")) fail("in-season page used the final-standing heading");
+if (!html.includes("Where each team finished across the simulations")) fail("projected-finish caption missing");
 
 const decided = power.buildPower(Object.assign({}, base, {
   cur: 13, reg_end: 14, last: 12,
@@ -190,6 +193,12 @@ if (done.indexOf("W15*") < 0) fail("championship series did not extend into the 
 if (!done.includes("The regular season is over, so the standing is final.")) fail("playoff picture is not marked final");
 if (!done.includes("Eliminated")) fail("eliminated team missing");
 if (done.includes("(you)") || done.includes("kfelder") || done.includes('class="you"')) fail("final snapshot highlighted Kyle");
+if (done.includes("Final standing")) fail("final snapshot still has the Final standing section");
+if (done.includes("Final regular-season standing. The bar is the playoff field")) fail("final snapshot still has the standing-bar caption");
+if (done.includes("Projected finish")) fail("final snapshot showed Projected finish");
+if (done.indexOf("Power rankings") < 0 || done.indexOf("Methodology") < 0) fail("final snapshot lost a surrounding section");
+if (done.indexOf("Power rankings") > done.indexOf("Methodology")) fail("methodology is not after the power rankings table");
+if (done.includes("Bye (seed") || done.includes('class="bars stk"')) fail("final snapshot still has the standing bars");
 
 const hist = playoffs.buildPlayoffs({
   history: {

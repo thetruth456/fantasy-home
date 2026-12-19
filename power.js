@@ -235,12 +235,14 @@ h.push('<tr><td>'+t.rank+'</td>'+(HASBEN?'<td>'+(BEN[t.rid]||'\u2013')+'</td>':'
 h.push('</tbody></table></div></section>');
 
 
-/* ---- projected finish */
-h.push('<section><h2>'+(D.final?'Final standing':'Projected finish')+'</h2><p class="cap">'+(D.final?'Final regular-season standing. The bar is the playoff field from that standing, not a simulation.':'Where each team finished across the simulations. The number is the average final standing.')+'</p>');
+/* ---- projected finish (in-season only; the final standing repeats Sleeper) */
+if(!D.final){
+h.push('<section><h2>Projected finish</h2><p class="cap">Where each team finished across the simulations. The number is the average final standing.</p>');
 h.push('<div class="lg">'+(NB?'<span><i class="success"></i>Bye (seed '+rng(1,NB)+')</span>':'')+'<span><i class="warning"></i>Playoffs (seed '+rng(NB+1,D.nplay)+')</span><span><i></i>Out</span></div><div class="bars stk">');
 T.forEach(function(t){var by_=t.bye,p3=t.playoff-t.bye,out=100-t.playoff;
 h.push('<div class="bar" title="'+esc(t.name)+': bye '+esc(spotText(t,"bye",true))+', playoffs '+esc(spotText(t,"po",true))+(t.scenario?". "+t.scenario:"")+'"><span class="bl">'+esc(t.name)+'</span><span class="bt"><span class="bf success" style="width:'+by_.toFixed(1)+'%"></span><span class="bf warning" style="width:'+p3.toFixed(1)+'%"></span><span class="bf danger" style="width:'+out.toFixed(1)+'%"></span></span><span class="bv">'+ord(Math.round(t.avgfin))+'</span></div>')});
 h.push('</div></section>');
+}
 
 /* ---- schedule (nothing left once the regular season is over) */
 if(!D.final&&T.some(function(t){return t.left&&t.left.length})){
