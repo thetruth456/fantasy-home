@@ -39,7 +39,7 @@ return h}
 h+='<p class="cap desk-only">Read across a row for that team\u2019s record against the team named at the top of the column. A dash means those two teams have not met in these playoffs.</p>';
 h+='<p class="cap phone-only">Each team lists the current opponents it faced in these playoffs, with that team\u2019s record.</p>';
 h+='<div class="scroll h2h-desk"><table class="grid h2h"><thead><tr><th class="row">Team</th>';
-T.forEach(function(t){h+='<th class="col" title="'+esc(t.name)+'"><span>'+esc(t.name)+"</span></th>"});
+T.forEach(function(t){h+='<th class="col" title="'+esc(t.name)+'"><span>'+esc(String(t.name).replace(/\u2019/g,"'"))+"</span></th>"});
 h+="</tr></thead><tbody>";
 var recs={};
 pairs.forEach(function(p){
@@ -107,8 +107,72 @@ h+='<td data-k="Overall">'+(typeof t.overall==="number"?sosCell(t.overall):"\u20
 h+="</tbody></table></div></section>";
 return h}
 
+function seedText(n){return n?n+" seed":""}
+function who(side){
+if(!side)return "\u2014";
+var name=esc(side.name);
+if(side.seed)name+=' <span class="seed">'+esc(seedText(side.seed))+"</span>";
+if(side.current===false)name+=' <span class="seed">not in the league now</span>';
+return name}
+
+function pastSection(P){
+if(!P)return "";
+var h='<section class="playoff-past"><h2>Past champions and playoff finishes</h2><p class="cap">'+esc(P.note||"")+"</p>";
+if(P.empty||!(P.seasons||[]).length){
+h+="</section>";
+return h}
+h+='<div class="scroll"><table class="past-finish"><thead><tr><th>Season</th><th>Champion</th><th>Runner-up</th><th>3rd place</th></tr></thead><tbody>';
+(P.seasons||[]).forEach(function(s){
+h+="<tr><td data-k=\"Season\">"+esc(s.season)+"</td><td data-k=\"Champion\">"+who(s.champion)+"</td><td data-k=\"Runner-up\">"+who(s.runner_up)+"</td><td data-k=\"3rd place\">"+who(s.third)+"</td></tr>";
+});
+h+="</tbody></table></div>";
+h+='<h3 class="subh">Playoff record</h3><p class="cap">Playoff games, including the championship and the 3rd-place and 5th-place games. Managers are matched across seasons.</p>';
+h+='<div class="scroll"><table class="past-record"><thead><tr><th>Team</th><th>Playoff record</th><th>Titles</th><th>Finals</th></tr></thead><tbody>';
+(P.managers||[]).forEach(function(m){
+h+="<tr><td class=\"nm\" data-k=\"Team\">"+esc(m.name)+"</td><td data-k=\"Playoff record\">"+m.wins+"-"+m.losses+"</td><td data-k=\"Titles\">"+m.titles+"</td><td data-k=\"Finals\">"+m.finals+"</td></tr>";
+});
+h+="</tbody></table></div></section>";
+return h}
+
+function seedSection(P){
+if(!P)return "";
+var h='<section class="playoff-seeds"><h2>Seed history</h2>';
+if(P.empty||!(P.seasons||[]).length){
+h+='<p class="cap">'+esc(P.note||"This league is in its first season, so there is no past champion or seed history yet.")+"</p></section>";
+return h}
+var champs=(P.seasons||[]).filter(function(s){return s.champion&&s.champion.seed});
+var bySeed={};
+champs.forEach(function(s){bySeed[s.champion.seed]=(bySeed[s.champion.seed]||0)+1});
+var bits=Object.keys(bySeed).sort(function(a,b){return a-b}).map(function(seed){
+var n=bySeed[seed];
+return "the "+seed+" seed "+(n===1?"once":n===2?"twice":n+" times");
+});
+var cap="Seeds are the regular-season order that year.";
+if(bits.length)cap+=" Champions were "+bits.join(", ").replace(/, ([^,]*)$/, " and $1")+".";
+var finals=(P.seasons||[]).filter(function(s){return s.runner_up&&s.runner_up.seed});
+h+='<p class="cap">'+esc(cap)+"</p>";
+h+='<div class="scroll"><table class="past-finish"><thead><tr><th>Season</th><th>Champion seed</th><th>Runner-up seed</th><th>Final</th></tr></thead><tbody>';
+(P.seasons||[]).forEach(function(s){
+var c=s.champion||{},r=s.runner_up||{};
+h+="<tr><td data-k=\"Season\">"+esc(s.season)+"</td><td data-k=\"Champion seed\">"+esc(c.seed?seedText(c.seed):"\u2014")+"</td><td data-k=\"Runner-up seed\">"+esc(r.seed?seedText(r.seed):"\u2014")+"</td><td data-k=\"Final\">"+esc(c.name||"")+" beat "+esc(r.name||"")+"</td></tr>";
+});
+h+="</tbody></table></div>";
+var upsets=[];
+(P.seasons||[]).forEach(function(s){(s.games||[]).forEach(function(g){if(g.upset)upsets.push({season:s.season,g:g})})});
+h+='<h3 class="subh">Upsets</h3><p class="cap">An upset is a lower seed beating a higher seed in a playoff game, including the championship and placement games.</p>';
+if(!upsets.length)h+='<p class="cap">No lower seed beat a higher seed in these playoffs.</p>';
+else{
+h+='<div class="scroll"><table class="past-upset"><thead><tr><th>When</th><th>Round</th><th>Result</th></tr></thead><tbody>';
+upsets.forEach(function(u){
+var g=u.g;
+h+="<tr><td data-k=\"When\">"+esc(u.season)+" Week "+esc(g.week)+"</td><td data-k=\"Round\">"+esc(g.round)+'</td><td class="result" data-k=\"Result\"><b>'+esc(g.winner.name)+"</b> ("+esc(seedText(g.winner.seed))+") beat "+esc(g.loser.name)+" ("+esc(seedText(g.loser.seed))+")</td></tr>";
+});
+h+="</tbody></table></div>"}
+h+="</section>";
+return h}
+
 window.buildPlayoffs=function(D){
 if(!D)return "";
-return historySection(D.history)+outlookSection(D.outlook);
+return historySection(D.history)+pastSection(D.past)+seedSection(D.past)+outlookSection(D.outlook);
 };
 })();

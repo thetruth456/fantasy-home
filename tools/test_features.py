@@ -693,6 +693,83 @@ class ChampionshipOdds(unittest.TestCase):
         self.assertIn(4, power.bracket_losers(raw))
         self.assertNotIn(5, power.bracket_losers(raw))
 
+    def test_reach_the_final_uses_the_same_bracket_as_the_title(self):
+        mu = {15: {1: 120.0, 2: 100.0, 3: 90.0}, 16: {1: 120.0, 2: 100.0, 3: 90.0}}
+        rates = power.bracket_rates_known(self.BR, self.RAW, [1, 2, 3], mu, 15, 400, 7, None, 1.0, 12.0, 0.0)
+        title = power.title_odds_known(self.BR, self.RAW, [1, 2, 3], mu, 15, 400, 7, None, 1.0, 12.0, 0.0)
+        self.assertEqual(rates["title"], title)
+        self.assertAlmostEqual(sum(rates["title"].values()), 100.0, delta=0.4)
+        self.assertAlmostEqual(sum(rates["reach"].values()), 200.0, delta=0.6)
+        for rid in (1, 2, 3):
+            self.assertGreaterEqual(rates["reach"][rid] + 0.05, rates["title"][rid])
+
+    def test_consolation_last_place_is_the_worst_consolation_finish(self):
+        raw = [
+            {"m": 1, "r": 1, "t1": 3, "t2": 4},
+            {"m": 2, "r": 1, "t1": 5, "t2": 6},
+            {"m": 3, "r": 2, "t1": 1, "t2_from": {"w": 1}},
+            {"m": 4, "r": 2, "t1": 2, "t2_from": {"w": 2}},
+            {"p": 5, "m": 5, "r": 2, "t1_from": {"l": 1}, "t2_from": {"l": 2}},
+            {"p": 1, "m": 6, "r": 3, "t1_from": {"w": 3}, "t2_from": {"w": 4}},
+            {"p": 3, "m": 7, "r": 3, "t1_from": {"l": 3}, "t2_from": {"l": 4}},
+        ]
+        order = [10, 11, 1, 2, 3, 4, 5, 6]
+        chart = power.consolation_chart(raw, order, 2)
+        self.assertEqual(power.consolation_mode(raw), "consolation")
+        # Higher score wins. Team 6 loses both of its games and finishes last.
+        strength = {1: 130, 2: 120, 3: 110, 4: 100, 5: 90, 6: 40}
+        def game(a, b, week, match):
+            return a if strength[a] >= strength[b] else b
+        won, lost = power.play_consolation(chart, order[2:], 15, game)
+        places = power.consolation_places(chart, won, lost, order[2:], 2, 8)
+        self.assertEqual(places[6], 8)
+        self.assertEqual(power.last_place_team(chart, won, lost, order[2:], 2, 8), 6)
+        self.assertIn("11th and 12th", power.last_place_rule(12, 6, "consolation"))
+        self.assertIn("12th", power.last_place_rule(12, 6, "consolation"))
+        self.assertIn("14th", power.last_place_rule(14, 7, "consolation"))
+        self.assertIn("no placement game", power.last_place_rule(14, 7, "consolation"))
+
+    def test_zbt_consolation_team_with_no_placement_game_finishes_last(self):
+        raw = [
+            {"m": 1, "r": 1, "t1": 4, "t2": 5},
+            {"m": 2, "r": 1, "t1": 6, "t2": 7},
+            {"m": 3, "r": 1, "t1": 8, "t2": 9},
+            {"m": 4, "r": 2, "t1": 3, "t2_from": {"w": 1}},
+            {"m": 5, "r": 2, "t1_from": {"w": 2}, "t2_from": {"w": 3}},
+            {"m": 6, "r": 2, "t1_from": {"l": 2}, "t2_from": {"l": 3}},
+            {"p": 1, "m": 7, "r": 3, "t1_from": {"w": 4}, "t2_from": {"w": 5}},
+            {"p": 3, "m": 8, "r": 3, "t1_from": {"l": 4}, "t2_from": {"l": 5}},
+            {"p": 5, "m": 9, "r": 3, "t1_from": {"l": 1}, "t2_from": {"w": 6}},
+        ]
+        order = [1, 2, 10, 11, 12, 13, 14, 3, 4, 5, 6, 7, 8, 9]
+        chart = power.consolation_chart(raw, order, 7)
+        strength = {3: 140, 4: 130, 5: 120, 6: 110, 7: 100, 8: 90, 9: 40}
+        def game(a, b, week, match):
+            return a if strength[a] >= strength[b] else b
+        won, lost = power.play_consolation(chart, order[7:], 15, game)
+        places = power.consolation_places(chart, won, lost, order[7:], 7, 14)
+        self.assertEqual(places[9], 14)
+        self.assertEqual(power.last_place_team(chart, won, lost, order[7:], 7, 14), 9)
+        self.assertEqual(sorted(places.values()), list(range(8, 15)))
+
+    def test_adding_reach_and_last_does_not_change_title_odds(self):
+        rids = [1, 2, 3, 4]
+        mu = {1: {1: 110.0, 2: 100.0, 3: 90.0, 4: 80.0}}
+        rec = {r: [0.0, 0.0] for r in rids}
+        bracket = [dict(m=1, r=1, a=("s", 1), b=("s", 2), final=True)]
+        play = dict(BR=bracket, pstart=2, mu={2: {1: 110.0, 2: 100.0, 3: 90.0, 4: 80.0}}, inj=None, k=1.0)
+        titled = power.sim_odds(mu, rec, rids, lambda w: [(1, 2), (3, 4)], 2, 10.0, 0.0, 200, 21, nbye=1, play=play)
+        play2 = dict(play)
+        play2["CB"] = [dict(m=1, r=1, a=("s", 1), b=("s", 2), p=1)]
+        play2["mode"] = "consolation"
+        both = power.sim_odds(mu, rec, rids, lambda w: [(1, 2), (3, 4)], 2, 10.0, 0.0, 200, 21, nbye=1, play=play2)
+        self.assertEqual(titled["po"], both["po"])
+        self.assertEqual(titled["bye"], both["bye"])
+        self.assertEqual(titled["title"], both["title"])
+        self.assertAlmostEqual(sum(both["reach"].values()), 200.0, delta=0.6)
+        for rid in rids:
+            self.assertGreaterEqual(both["reach"][rid] + 0.05, both["title"][rid])
+
 
 class Playoffs(unittest.TestCase):
     def test_history_keeps_winners_bracket_games_and_matches_user_ids(self):
@@ -720,6 +797,7 @@ class Playoffs(unittest.TestCase):
         self.assertIn("2024–2025", note)
 
     def test_empty_history_says_so_instead_of_inventing_games(self):
+        self.assertIn("first season", playoffs.past_note([]))
         self.assertIn("first season", playoffs.history_note([], []))
         self.assertIn("None of the current teams met", playoffs.history_note(["2025"], []))
         self.assertNotIn("Sleeper user id", playoffs.history_note(["2025"], []))

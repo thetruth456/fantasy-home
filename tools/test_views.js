@@ -30,7 +30,7 @@ function team(rid, name, extra) {
   }, extra || {});
 }
 const base = {
-  key: "best", title: "Best League", nbye: 2, nteams: 2, nplay: 6, cur: 10, reg_end: 14, last: 9,
+  key: "best", title: "Best League", nbye: 2, nteams: 12, nplay: 6, last_place: 12, cur: 10, reg_end: 14, last: 9,
   sims: 1000, asof: "2026-11-15T00:00:00Z", g0: 7, pstart: 15, end: 17,
   pw: { strength: 0.4, playoff: 0.3, first: 0.15, title: 0.15 },
   beta0: 0.51, beta_now: 0.74, sd_noise: 12, tau_now: 4.2, keepers_n: 0,
@@ -47,6 +47,9 @@ const base = {
 const html = power.buildPower(base);
 if (html.indexOf("Odds through the season") < 0) fail("odds chart missing");
 if (html.indexOf("Championship %") < 0) fail("championship toggle missing");
+if (html.indexOf("Reach the final") < 0) fail("reach-the-final toggle missing");
+if (html.indexOf("12th place") < 0) fail("last-place toggle missing");
+if (html.indexOf("chance of finishing last") < 0) fail("last-place caption missing");
 if (html.indexOf("Playoff %") < 0 || html.indexOf("Bye %") < 0) fail("playoff or bye toggle missing");
 if (html.indexOf("Odds through the season") > html.indexOf("at stake this week")) fail("odds chart is no longer first");
 if (html.indexOf("Methodology") > html.indexOf("at stake this week")) fail("stake table is not below the existing sections");
@@ -180,6 +183,7 @@ if (done.includes("Bubble:")) fail("final snapshot still has a bubble");
 if (!done.includes("after week 14")) fail("final snapshot is not labeled with the last regular-season week");
 if (!done.includes("Playoff and bye rates after week 14")) fail("odds chart does not say the field is final");
 if (!done.includes("Championship %")) fail("final snapshot lost the championship toggle");
+if (!done.includes("Reach the final")) fail("final snapshot lost the reach-the-final toggle");
 if (!done.includes("34.5% to win it all")) fail("simulated title odds missing after the regular season");
 if (done.includes("title not decided")) fail("title stayed blank after championship odds were filled");
 if (done.indexOf("W15*") < 0) fail("championship series did not extend into the playoff week");
@@ -243,4 +247,27 @@ const emptyHist = playoffs.buildPlayoffs({
 if (!emptyHist.includes("first season")) fail("empty history was not stated");
 if (emptyHist.includes("Nothing earlier is on Sleeper") || emptyHist.includes("no previous season on Sleeper")) fail("empty history repeated itself or used internal wording");
 if (emptyHist.includes("1-0") || emptyHist.includes("Championship")) fail("empty history invented a game");
+const pastHtml = playoffs.buildPlayoffs({
+  history: { seasons: [], empty: true, teams: [], pairs: [] },
+  past: { empty: true, seasons: [], managers: [], note: "This league is in its first season, so there is no past champion or seed history yet." },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
+});
+if (!pastHtml.includes("no past champion or seed history")) fail("first-season league invented a champion");
+const champHtml = playoffs.buildPlayoffs({
+  history: { seasons: ["2025"], empty: true, teams: [], pairs: [] },
+  past: {
+    empty: false,
+    note: "Champion, runner-up, and 3rd place from each earlier season.",
+    seasons: [{ season: "2025", champion: { name: "THE Independent Variable", seed: 1, current: true }, runner_up: { name: "Hoosier Daddy", seed: 6, current: true }, third: { name: "Super Omarion Bros", seed: 2, current: true },
+      games: [{ round: "Championship", week: 17, upset: true, winner: { name: "THE Independent Variable", seed: 1 }, loser: { name: "Hoosier Daddy", seed: 6 } }] }],
+    managers: [{ name: "THE Independent Variable", wins: 3, losses: 0, titles: 1, finals: 1 }],
+  },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
+});
+if (!champHtml.includes("Past champions and playoff finishes") || !champHtml.includes("Seed history")) fail("past champions or seed history missing");
+if (!champHtml.includes("THE Independent Variable") || !champHtml.includes("6 seed")) fail("2025 champion or 6-seed finalist missing");
+if (!champHtml.includes("3-0")) fail("manager playoff record missing");
+if (!champHtml.includes("including the championship and placement games")) fail("upset caption still says winners bracket only");
+if (champHtml.includes("Winners-bracket games only")) fail("playoff record caption still says winners-bracket only");
+if (champHtml.includes("(you)") || champHtml.includes("kfelder")) fail("past champions highlighted Kyle");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch, playoffs");
