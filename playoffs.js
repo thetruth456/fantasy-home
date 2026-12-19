@@ -16,7 +16,7 @@ var seasons=H.seasons||[],pairs=H.pairs||[];
 if(!seasons.length)return "This league is in its first season, so there is no playoff history yet.";
 var span=seasonsText(seasons);
 if(H.empty||!pairs.length)return "None of the current teams met in the "+span+" playoffs.";
-var cap="Playoff games between current teams from "+span+", including the championship and the 3rd-place and 5th-place games. Names are the current team names. Read across a row for that team\u2019s record against the team named at the top of the column. A dash means those two teams have not met in these playoffs.";
+var cap="Playoff games between current teams from "+span+", including the championship and the 3rd-place and 5th-place games. Names are the current team names.";
 if(H.skipped&&H.skipped.length)cap+=" One earlier season could not be loaded.";
 return cap}
 
@@ -36,8 +36,9 @@ var h='<section class="playoff-history"><h2>Head-to-head playoff history</h2><p 
 if(H.empty||!pairs.length){
 h+="</section>";
 return h}
-h+='<p class="cap swipe">Swipe the grid sideways to see every opponent. Team names stay on the left.</p>';
-h+='<div class="scroll"><table class="grid h2h"><thead><tr><th class="row">Team</th>';
+h+='<p class="cap desk-only">Read across a row for that team\u2019s record against the team named at the top of the column. A dash means those two teams have not met in these playoffs.</p>';
+h+='<p class="cap phone-only">Each team lists the current opponents it faced in these playoffs, with that team\u2019s record.</p>';
+h+='<div class="scroll h2h-desk"><table class="grid h2h"><thead><tr><th class="row">Team</th>';
 T.forEach(function(t){h+='<th class="col" title="'+esc(t.name)+'"><span>'+esc(t.name)+"</span></th>"});
 h+="</tr></thead><tbody>";
 var recs={};
@@ -54,6 +55,22 @@ h+="<td>"+(cell||"\u2014")+"</td>";
 });
 h+="</tr>"});
 h+="</tbody></table></div>";
+h+='<div class="h2h-phone">';
+T.forEach(function(row){
+var opps=[];
+T.forEach(function(col){
+if(row.rid===col.rid)return;
+var cell=recs[row.rid+"|"+col.rid];
+if(cell)opps.push({name:col.name,rec:cell});
+});
+h+='<div class="h2h-team"><div class="h2h-team-name">'+esc(row.name)+"</div>";
+if(!opps.length)h+='<p class="cap">No playoff games against current teams.</p>';
+else{
+h+="<ul>";
+opps.forEach(function(o){h+='<li><span class="rec">'+esc(o.rec)+"</span> vs "+esc(o.name)+"</li>"});
+h+="</ul>"}
+h+="</div>"});
+h+="</div>";
 var games=[];
 pairs.forEach(function(p){
 (p.games||[]).forEach(function(g){
@@ -63,9 +80,9 @@ games.sort(function(x,y){return String(y.season).localeCompare(String(x.season))
 h+='<div class="scroll mt"><table class="h2h-games"><thead><tr><th>When</th><th>Round</th><th>Result</th></tr></thead><tbody>';
 games.forEach(function(g){
 var result;
-if(g.pa>g.pb)result="<b>"+esc(g.a)+"</b> beat "+esc(g.b)+" "+f2(g.pa)+"\u2013"+f2(g.pb);
-else if(g.pb>g.pa)result="<b>"+esc(g.b)+"</b> beat "+esc(g.a)+" "+f2(g.pb)+"\u2013"+f2(g.pa);
-else result=esc(g.a)+" tied "+esc(g.b)+" "+f2(g.pa)+"\u2013"+f2(g.pb);
+if(g.pa>g.pb)result="<b>"+esc(g.a)+"</b> beat "+esc(g.b)+' <span class="score">'+f2(g.pa)+"\u2013"+f2(g.pb)+"</span>";
+else if(g.pb>g.pa)result="<b>"+esc(g.b)+"</b> beat "+esc(g.a)+' <span class="score">'+f2(g.pb)+"\u2013"+f2(g.pa)+"</span>";
+else result=esc(g.a)+" tied "+esc(g.b)+' <span class="score">'+f2(g.pa)+"\u2013"+f2(g.pb)+"</span>";
 h+="<tr><td>"+esc(g.season)+" Week "+esc(g.week)+"</td><td>"+esc(g.round)+'</td><td class="result">'+result+"</td></tr>";
 });
 h+="</tbody></table></div></section>";
@@ -80,8 +97,8 @@ weeks.forEach(function(w){h+="<th>Week "+w+"</th>"});
 h+="<th>Overall</th></tr></thead><tbody>";
 rows.forEach(function(t){
 h+='<tr><td class="nm">'+esc(t.name)+"</td>";
-weeks.forEach(function(w){var v=t.weeks&&t.weeks[String(w)];h+="<td>"+(typeof v==="number"?sosCell(v):"\u2014")+"</td>"});
-h+="<td>"+(typeof t.overall==="number"?sosCell(t.overall):"\u2014")+"</td></tr>";
+weeks.forEach(function(w){var v=t.weeks&&t.weeks[String(w)];h+='<td data-k="Week '+w+'">'+(typeof v==="number"?sosCell(v):"\u2014")+"</td>"});
+h+='<td data-k="Overall">'+(typeof t.overall==="number"?sosCell(t.overall):"\u2014")+"</td></tr>";
 });
 h+="</tbody></table></div></section>";
 return h}

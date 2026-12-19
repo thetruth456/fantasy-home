@@ -215,10 +215,12 @@ if (!hist.includes("Head-to-head playoff history") || !hist.includes("Playoff sc
 if (!hist.includes("from 2024–2025")) fail("covered seasons missing");
 if (!hist.includes("1-1") || !hist.includes("2025 Week 17") || !hist.includes("Championship")) fail("playoff record or game missing");
 if (!hist.includes("101.25") || !hist.includes("120.50")) fail("playoff scores missing");
-if (!hist.includes("<b>Cooked</b> beat MarshawnLynchPleaseSaveMe 120.50–110.00")) fail("championship result did not name the winner first");
-if (!hist.includes("<b>MarshawnLynchPleaseSaveMe</b> beat Cooked 101.25–99.00")) fail("round 1 result did not name the winner first");
+if (!hist.includes("<b>Cooked</b> beat MarshawnLynchPleaseSaveMe <span class=\"score\">120.50–110.00</span>")) fail("championship result did not name the winner first");
+if (!hist.includes("<b>MarshawnLynchPleaseSaveMe</b> beat Cooked <span class=\"score\">101.25–99.00</span>")) fail("round 1 result did not name the winner first");
 if (hist.includes("MarshawnLyn…") || hist.includes("CeeDees Sea")) fail("history grid truncated a team name");
 if (!hist.includes('title="MarshawnLynchPleaseSaveMe"') || !hist.includes(">MarshawnLynchPleaseSaveMe</span>")) fail("history grid hid the full team name");
+if (!hist.includes('class="h2h-phone"') || !hist.includes('<span class="rec">1-1</span> vs Cooked') || !hist.includes('<span class="rec">1-1</span> vs MarshawnLynchPleaseSaveMe')) fail("phone history did not list each team's opponents");
+if (!hist.includes('data-k="Week 15"') || !hist.includes('data-k="Overall"')) fail("outlook week labels missing for the phone layout");
 if (!hist.includes("1.12") || !hist.includes("easier than average")) fail("team playoff outlook missing");
 if (!hist.includes('pill success">1.12') || !hist.includes('pill danger">0.91') || !hist.includes('pill warning">1.00')) fail("outlook colors do not follow the 1.00 line");
 if (hist.includes("Sleeper user id") || hist.includes("Playoff SOS") || hist.includes("Baseline weeks") || hist.includes("Seasons covered:")) fail("playoff captions still use internal wording");
