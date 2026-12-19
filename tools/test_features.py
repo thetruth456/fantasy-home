@@ -605,6 +605,94 @@ class FinalSeason(unittest.TestCase):
         self.assertIn(14, asked)
 
 
+class ChampionshipOdds(unittest.TestCase):
+    """Championship percents stay honest: they sum to 100, and a team that is out is 0."""
+
+    BR = [
+        dict(m=1, r=1, a=("s", 2), b=("s", 3), final=False),
+        dict(m=2, r=2, a=("s", 1), b=("w", 1), final=True),
+    ]
+    RAW = [
+        {"m": 1, "r": 1, "t1": 2, "t2": 3, "w": None, "l": None},
+        {"p": 1, "m": 2, "r": 2, "t1": 1, "t2": None, "t1_from": None, "t2_from": {"w": 1}, "w": None, "l": None},
+    ]
+
+    def test_known_field_titles_sum_to_about_100_and_outsiders_stay_out(self):
+        mu = {15: {1: 120.0, 2: 100.0, 3: 90.0, 4: 80.0}, 16: {1: 120.0, 2: 100.0, 3: 90.0, 4: 80.0}}
+        odds = power.title_odds_known(self.BR, self.RAW, [1, 2, 3], mu, 15, 400, 7, None, 1.0, 12.0, 0.0)
+        filled = power.fill_title([1, 2, 3, 4], odds, {1, 2, 3})
+        self.assertAlmostEqual(sum(filled.values()), 100.0, delta=0.4)
+        self.assertEqual(filled[4], 0.0)
+        self.assertGreater(filled[1], filled[3])
+
+    def test_a_decided_game_eliminates_the_loser(self):
+        raw = [
+            {"m": 1, "r": 1, "t1": 2, "t2": 3, "w": 2, "l": 3},
+            {"p": 1, "m": 2, "r": 2, "t1": 1, "t2": 2, "t2_from": {"w": 1}, "w": None, "l": None},
+        ]
+        self.assertEqual(power.bracket_losers(raw), {3})
+        mu = {16: {1: 110.0, 2: 100.0, 3: 200.0}}
+        odds = power.title_odds_known(self.BR, raw, [1, 2, 3], mu, 15, 300, 11, None, 1.0, 8.0, 0.0,
+                                      decided={1: 2})
+        filled = power.fill_title([1, 2, 3], odds, power.title_alive([1, 2, 3], {1, 2, 3}, raw))
+        self.assertEqual(filled[3], 0.0)
+        self.assertAlmostEqual(filled[1] + filled[2], 100.0, delta=0.4)
+        self.assertGreater(filled[1], 0.0)
+        self.assertGreater(filled[2], 0.0)
+
+    def test_the_champion_is_100_and_everyone_else_is_0(self):
+        raw = [{"p": 1, "m": 2, "r": 2, "t1": 1, "t2": 2, "w": 2, "l": 1}]
+        self.assertEqual(power.bracket_champion(raw), 2)
+        alive = power.title_alive([1, 2, 3], {1, 2}, raw)
+        self.assertEqual(alive, {2})
+        filled = power.fill_title([1, 2, 3], {2: 100.0}, alive)
+        self.assertEqual(filled, {1: 0.0, 2: 100.0, 3: 0.0})
+
+    def test_adding_title_odds_does_not_change_playoff_or_bye_percents(self):
+        rids = [1, 2, 3, 4]
+        mu = {1: {1: 110.0, 2: 100.0, 3: 90.0, 4: 80.0}}
+        rec = {r: [0.0, 0.0] for r in rids}
+        play = dict(BR=self.BR, pstart=2, mu={2: {1: 110.0, 2: 100.0, 3: 90.0, 4: 80.0}, 3: {1: 110.0, 2: 100.0, 3: 90.0, 4: 80.0}}, inj=None, k=1.0)
+        plain = power.sim_odds(mu, rec, rids, lambda w: [(1, 2), (3, 4)], 3, 10.0, 0.0, 200, 21, nbye=1)
+        titled = power.sim_odds(mu, rec, rids, lambda w: [(1, 2), (3, 4)], 3, 10.0, 0.0, 200, 21, nbye=1, play=play)
+        self.assertEqual(plain["po"], titled["po"])
+        self.assertEqual(plain["bye"], titled["bye"])
+        self.assertAlmostEqual(sum(titled["title"].values()), 100.0, delta=0.4)
+        if titled["po"][4] == 0:
+            self.assertEqual(titled["title"][4], 0.0)
+
+    def test_live_week_uses_locked_points_for_finished_starters(self):
+        slots = ["QB"]
+        team = {1: dict(players=["a"]), 2: dict(players=["b"])}
+        matchups = [
+            dict(roster_id=1, starters=["a"], starters_points=[22.0], players_points={"a": 22.0}),
+            dict(roster_id=2, starters=["b"], starters_points=[4.0], players_points={"b": 4.0}),
+        ]
+        proj = {"a": {"team": "AAA", "stats": {"pass_yd": 10}}, "b": {"team": "BBB", "stats": {"pass_yd": 30}}}
+        players = {"a": {"position": "QB", "team": "AAA"}, "b": {"position": "QB", "team": "BBB"}}
+        done = {(15, "AAA")}
+        live, left = set(), {}
+        got = power.live_week_outlook(slots, matchups, team, [1, 2], players, proj, lambda s: float(s.get("pass_yd") or 0),
+                                      {}, "best", 15, done, live, left, {})
+        self.assertEqual(got["locked"][1], 22.0)
+        self.assertEqual(got["rem"][1], 0.0)
+        self.assertEqual(got["locked"][2], 0.0)
+        self.assertGreater(got["rem"][2], 0.0)
+
+    def test_playoff_history_points_are_required_by_the_chart_series(self):
+        # The postseason writer appends week 14 and later playoff weeks. This checks
+        # the helper that marks a team out once the winners bracket has beaten them.
+        raw = [
+            {"m": 1, "r": 1, "t1": 4, "t2": 5, "w": 5, "l": 4},
+            {"m": 2, "r": 1, "t1": 3, "t2": 6, "w": None, "l": None},
+            {"m": 3, "r": 2, "t1": 1, "t2_from": {"w": 1}, "w": None, "l": None},
+            {"m": 4, "r": 2, "t1": 2, "t2_from": {"w": 2}, "w": None, "l": None},
+            {"p": 1, "m": 6, "r": 3, "t1_from": {"w": 3}, "t2_from": {"w": 4}, "w": None, "l": None},
+        ]
+        self.assertIn(4, power.bracket_losers(raw))
+        self.assertNotIn(5, power.bracket_losers(raw))
+
+
 class Pages(unittest.TestCase):
     def test_new_sections_are_on_every_league_and_power_luck_do_not_name_kyle(self):
         pages = {"index.html": ["best", "zbt", "oops", "spacex"], "best-league.html": ["best"],
