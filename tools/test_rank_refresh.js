@@ -134,8 +134,10 @@ function boot(opts) {
     dispatchEvent: function (ev) { (winListeners[ev.type] || []).forEach(function (fn) { fn(ev); }); return true; },
     POWER: { best: { asof: "2026-11-02T00:00:00Z", key: "best" } },
     PODCAST: { best: { asof: "2026-11-02T00:00:00Z", key: "best" } },
+    PLAYOFFS: { best: { asof: "2026-11-02T00:00:00Z", key: "best" } },
     buildPower: function (D) { return "POWER " + D.asof; },
     buildPodcast: function (D) { return "LUCK " + D.asof; },
+    buildPlayoffs: function (D) { return "PLAYOFF " + D.asof; },
     FH_RANK_POLL_MS: 0,
   };
   context.window = context;
@@ -158,9 +160,9 @@ function response(status, body, raw) {
   };
 }
 function fileText(url) {
-  var m = /\/contents\/([a-z]+)-(power|podcast)-data\.js/.exec(url);
+  var m = /\/contents\/([a-z]+)-(power|podcast|playoff)-data\.js/.exec(url);
   if (!m) throw new Error("unexpected url " + url);
-  var ns = m[2] === "power" ? "POWER" : "PODCAST";
+  var ns = m[2] === "power" ? "POWER" : m[2] === "playoff" ? "PLAYOFFS" : "PODCAST";
   var obj = { asof: "2026-11-11T18:30:00Z", key: m[1] };
   return "/* t */\nwindow." + ns + "=window." + ns + "||{};\nwindow." + ns + "[" + JSON.stringify(m[1]) + "]=" + JSON.stringify(obj) + ";\n";
 }
@@ -246,7 +248,7 @@ Promise.all([
   if (!post || post.url.indexOf("/actions/workflows/rankings.yml/dispatches") < 0) fail("did not dispatch rankings.yml");
   if (post.body !== '{"ref":"main"}') fail("dispatch body " + post.body);
   if (post.headers.Authorization !== "Bearer " + TOKEN) fail("token was not sent only as a bearer header");
-  if (ctx.document.getElementById("best-power").innerHTML !== "POWER 2026-11-11T18:30:00Z") fail("power tab did not redraw");
+  if (ctx.document.getElementById("best-power").innerHTML !== "POWER 2026-11-11T18:30:00ZPLAYOFF 2026-11-11T18:30:00Z") fail("power tab did not redraw");
   if (ctx.document.getElementById("best-podcast").innerHTML !== "LUCK 2026-11-11T18:30:00Z") fail("luck tab did not redraw");
   if (!ctx.POWER.zbt || ctx.POWER.zbt.asof !== "2026-11-11T18:30:00Z") fail("other leagues were not loaded");
   if (ctx.document.querySelector(".rank-status").textContent.indexOf("nothing newer") >= 0) fail("fresh data looked stale");
@@ -255,6 +257,7 @@ Promise.all([
   ["best", "zbt", "oops", "spacex"].forEach(function (k) {
     if (!files.some(function (u) { return u.indexOf(k + "-power-data.js") >= 0; })) fail("missing power file " + k);
     if (!files.some(function (u) { return u.indexOf(k + "-podcast-data.js") >= 0; })) fail("missing luck file " + k);
+    if (!files.some(function (u) { return u.indexOf(k + "-playoff-data.js") >= 0; })) fail("missing playoff file " + k);
   });
   ctx.__fire(ctx.document.querySelector(".rank-forget"), "click");
   if (ctx.__store.fh_gh_token) fail("Forget did not clear the token");

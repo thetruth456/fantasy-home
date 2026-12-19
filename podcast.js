@@ -152,7 +152,10 @@ window.initPodcast=function(key,opt){opt=opt||{};
 var D=window.PODCAST&&window.PODCAST[key],box=document.getElementById(key+"-podcast");
 if(box)box.innerHTML=D?build(D):'<p class="cap">Luck report data is missing.</p>';
 var PD=window.POWER&&window.POWER[key],pbox=document.getElementById(key+"-power");
-if(pbox)pbox.innerHTML=PD&&window.buildPower?window.buildPower(PD):'<p class="cap">Power rankings data is missing.</p>';
+if(pbox){var html=PD&&window.buildPower?window.buildPower(PD):'<p class="cap">Power rankings data is missing.</p>';
+var PO=window.PLAYOFFS&&window.PLAYOFFS[key];
+if(window.buildPlayoffs)html+=PO?window.buildPlayoffs(PO):'<p class="cap">Playoff history and outlook data is missing.</p>';
+pbox.innerHTML=html}
 var H=opt.hashes||{},AL=opt.alias||{};
 var btns=document.querySelectorAll('#'+key+'-subtabs button'),V=[];
 for(var i=0;i<btns.length;i++)V.push(btns[i].getAttribute("data-v"));

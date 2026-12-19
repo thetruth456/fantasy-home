@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
 import leagues  # noqa: E402
+import playoffs  # noqa: E402
 import podcast  # noqa: E402
 import power  # noqa: E402
 
@@ -693,6 +694,108 @@ class ChampionshipOdds(unittest.TestCase):
         self.assertNotIn(5, power.bracket_losers(raw))
 
 
+class Playoffs(unittest.TestCase):
+    def test_history_keeps_winners_bracket_games_and_matches_user_ids(self):
+        teams = [
+            dict(rid=1, uid="u1", name="North", starters=[], players=[]),
+            dict(rid=2, uid="u2", name="South", starters=[], players=[]),
+            dict(rid=3, uid="u3", name="East", starters=[], players=[]),
+        ]
+        games = [
+            dict(season="2025", week=16, round="Championship", uid_a="u1", uid_b="u2", pts_a=120.5, pts_b=110.0),
+            dict(season="2024", week=15, round="Round 1", uid_a="u2", uid_b="u1", pts_a=99.0, pts_b=101.25),
+            dict(season="2024", week=15, round="Round 1", uid_a="u1", uid_b="gone", pts_a=100.0, pts_b=90.0),
+        ]
+        pairs = playoffs.pair_history(teams, games)
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0]["name_a"], "North")
+        self.assertEqual(pairs[0]["name_b"], "South")
+        self.assertEqual(pairs[0]["wins_a"], 2)
+        self.assertEqual(pairs[0]["wins_b"], 0)
+        self.assertEqual(len(pairs[0]["games"]), 2)
+        self.assertEqual(pairs[0]["games"][0]["pts_a"], 101.25)
+        self.assertNotIn("gone", playoffs.history_note(["2025", "2024"], pairs))
+
+    def test_empty_history_says_so_instead_of_inventing_games(self):
+        self.assertIn("no previous season", playoffs.history_note([], []))
+        self.assertIn("No prior playoff meetings", playoffs.history_note(["2025"], []))
+        self.assertEqual(playoffs.pair_history(
+            [dict(rid=1, uid="u1", name="North", starters=[], players=[])], []), [])
+
+    def test_regular_season_weeks_are_not_read_as_playoff_games(self):
+        league = {"league_id": "L", "season": "2025", "settings": {"playoff_week_start": 15}}
+        bracket = [
+            {"m": 1, "r": 1, "t1": 1, "t2": 2, "w": 1, "l": 2},
+            {"m": 6, "r": 3, "p": 1, "t1": 1, "t2": 2, "w": 1, "l": 2},
+        ]
+        rosters = [dict(roster_id=1, owner_id="u1"), dict(roster_id=2, owner_id="u2")]
+        matchups = {
+            15: [dict(matchup_id=1, roster_id=1, points=110.0), dict(matchup_id=1, roster_id=2, points=90.0)],
+            17: [dict(matchup_id=1, roster_id=1, points=130.0), dict(matchup_id=1, roster_id=2, points=100.0)],
+            8: [dict(matchup_id=1, roster_id=1, points=200.0), dict(matchup_id=1, roster_id=2, points=50.0)],
+        }
+
+        def fake_get(path):
+            if path.endswith("/winners_bracket"):
+                return bracket
+            if path.endswith("/rosters"):
+                return rosters
+            if "/matchups/" in path:
+                return matchups[int(path.rsplit("/", 1)[-1])]
+            raise AssertionError(path)
+
+        orig = playoffs.get
+        playoffs.get = fake_get
+        try:
+            games = playoffs.season_playoff_games(league, {"u1", "u2"})
+        finally:
+            playoffs.get = orig
+        self.assertEqual([g["week"] for g in games], [15, 17])
+        self.assertEqual(games[1]["round"], "Championship")
+        self.assertTrue(all(g["week"] >= 15 for g in games))
+
+    def test_team_outlook_averages_starter_playoff_sos(self):
+        sched = [
+            dict(week=1, home="AAA", away="BBB", status="complete"),
+            dict(week=1, home="DDD", away="EEE", status="complete"),
+            dict(week=15, home="CCC", away="BBB"),
+            dict(week=16, home="CCC", away="AAA"),
+        ]
+        rows = {1: [
+            dict(player_id="a", team="AAA", stats={"pts": 30}),
+            dict(player_id="b", team="BBB", stats={"pts": 10}),
+        ]}
+        allowed, league = build.points_allowed(sched, rows, lambda pid: "WR", lambda st, pos: st["pts"], [1])
+        players = {
+            "wr1": {"position": "WR", "team": "CCC"},
+            "wr2": {"position": "WR", "team": "CCC"},
+        }
+        team = dict(rid=1, name="North", starters=["wr1", "wr2"], players=["wr1", "wr2", "bench"])
+        got = playoffs.team_outlook(team, players, sched, allowed, league)
+        self.assertEqual(got["used"], "starters")
+        self.assertEqual(got["n"], 2)
+        self.assertEqual(got["overall"], 2.0)
+        self.assertEqual(got["weeks"]["15"], 3.0)
+        self.assertEqual(got["weeks"]["16"], 1.0)
+
+    def test_outlook_falls_back_to_the_roster_when_starters_are_empty(self):
+        sched = [
+            dict(week=1, home="AAA", away="BBB", status="complete"),
+            dict(week=15, home="CCC", away="BBB"),
+            dict(week=16, home="CCC", away="AAA"),
+        ]
+        rows = {1: [
+            dict(player_id="a", team="AAA", stats={"pts": 30}),
+            dict(player_id="b", team="BBB", stats={"pts": 10}),
+        ]}
+        allowed, league = build.points_allowed(sched, rows, lambda pid: "WR", lambda st, pos: st["pts"], [1])
+        players = {"wr1": {"position": "WR", "team": "CCC"}}
+        team = dict(rid=1, name="North", starters=[], players=["wr1"])
+        got = playoffs.team_outlook(team, players, sched, allowed, league)
+        self.assertEqual(got["used"], "roster")
+        self.assertEqual(got["overall"], 1.0)
+
+
 class Pages(unittest.TestCase):
     def test_new_sections_are_on_every_league_and_power_luck_do_not_name_kyle(self):
         pages = {"index.html": ["best", "zbt", "oops", "spacex"], "best-league.html": ["best"],
@@ -703,10 +806,15 @@ class Pages(unittest.TestCase):
                 self.assertIn('id="%s-t-trade"' % k, text)
                 self.assertIn('id="%s-t-faab"' % k, text)
                 self.assertLess(text.find('id="%s-data-notes"' % k), text.find('id="%s-t-trade"' % k))
-        for fn in ("power.js", "podcast.js"):
+        for fn in ("power.js", "podcast.js", "playoffs.js"):
             src = (ROOT / fn).read_text()
             self.assertNotIn("kfelder", src)
             self.assertNotIn("(you)", src)
+        for fn, keys in pages.items():
+            text = (ROOT / fn).read_text()
+            self.assertIn('src="playoffs.js"', text)
+            for k in keys:
+                self.assertIn("%s-playoff-data.js" % k, text)
         self.assertNotIn("odds", (ROOT / "report-core.js").read_text())
 
     def test_view_script(self):

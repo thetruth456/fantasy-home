@@ -67,12 +67,13 @@ fi
 if [ "$rankings" = "true" ]; then
   python3 tools/podcast.py --league all
   python3 tools/power.py --league all
+  python3 tools/playoffs.py --league all
   git add -- \
-    best-power-data.js best-podcast-data.js \
-    zbt-power-data.js zbt-podcast-data.js \
-    oops-power-data.js oops-podcast-data.js \
-    spacex-power-data.js spacex-podcast-data.js
-  extra=$(git diff --cached --name-only | grep -vxE '(best|zbt|oops|spacex)-(power|podcast)-data\.js' || true)
+    best-power-data.js best-podcast-data.js best-playoff-data.js \
+    zbt-power-data.js zbt-podcast-data.js zbt-playoff-data.js \
+    oops-power-data.js oops-podcast-data.js oops-playoff-data.js \
+    spacex-power-data.js spacex-podcast-data.js spacex-playoff-data.js
+  extra=$(git diff --cached --name-only | grep -vxE '(best|zbt|oops|spacex)-(power|podcast|playoff)-data\.js' || true)
   if [ -n "$extra" ]; then
     echo "Refusing to commit unexpected files:" >&2
     printf '%s\n' "$extra" >&2
@@ -81,7 +82,7 @@ if [ "$rankings" = "true" ]; then
   if git diff --cached --quiet; then
     echo "No power or luck change, nothing to commit."
   else
-    git commit -m "Refresh power rankings and luck $(date -u +'%Y-%m-%d %H:%M UTC')"
+    git commit -m "Refresh power rankings, luck, and playoffs $(date -u +'%Y-%m-%d %H:%M UTC')"
     push_with_retry
   fi
 fi

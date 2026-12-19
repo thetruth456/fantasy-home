@@ -2,7 +2,7 @@ name: Refresh power rankings and luck
 
 # On-demand path for the Refresh button on the Power Rankings and Luck tabs.
 # The daily run is update.yml, on the same clock as the weekly reports. This
-# workflow still rewrites only the eight public snapshots and leaves the
+# workflow still rewrites only the public snapshots and leaves the
 # encrypted weekly reports alone.
 #
 # Model settings stay as the tools already have them: Best League is frozen
@@ -45,10 +45,11 @@ jobs:
           key: players-${{ steps.day.outputs.d }}
           restore-keys: players-
 
-      - name: Regenerate power rankings and luck
+      - name: Regenerate power rankings, luck, and playoff views
         run: |
           python tools/podcast.py --league all
           python tools/power.py --league all
+          python tools/playoffs.py --league all
 
       - name: Commit and push if those snapshots changed
         id: commit
@@ -56,11 +57,11 @@ jobs:
           git config user.name "fantasy-data-bot"
           git config user.email "fantasy-data-bot@users.noreply.github.com"
           git add -- \
-            best-power-data.js best-podcast-data.js \
-            zbt-power-data.js zbt-podcast-data.js \
-            oops-power-data.js oops-podcast-data.js \
-            spacex-power-data.js spacex-podcast-data.js
-          extra=$(git diff --cached --name-only | grep -vxE '(best|zbt|oops|spacex)-(power|podcast)-data\.js' || true)
+            best-power-data.js best-podcast-data.js best-playoff-data.js \
+            zbt-power-data.js zbt-podcast-data.js zbt-playoff-data.js \
+            oops-power-data.js oops-podcast-data.js oops-playoff-data.js \
+            spacex-power-data.js spacex-podcast-data.js spacex-playoff-data.js
+          extra=$(git diff --cached --name-only | grep -vxE '(best|zbt|oops|spacex)-(power|podcast|playoff)-data\.js' || true)
           if [ -n "$extra" ]; then
             echo "Refusing to commit unexpected files:" >&2
             printf '%s\n' "$extra" >&2
@@ -71,7 +72,7 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git commit -m "Refresh power rankings and luck $(date -u +'%Y-%m-%d %H:%M UTC')"
+          git commit -m "Refresh power rankings, luck, and playoffs $(date -u +'%Y-%m-%d %H:%M UTC')"
           for i in 1 2 3; do
             if git push; then
               echo "changed=true" >> "$GITHUB_OUTPUT"

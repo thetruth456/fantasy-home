@@ -54,6 +54,7 @@ td:nth-child(2){font-weight:600}
 table.grid td:nth-child(2){font-weight:400}
 table.grid td.nm{font-weight:600}
 table.grid td.own{background:var(--acc-soft)}
+td.games{white-space:normal;min-width:16rem;line-height:1.35;font-weight:400}
 tr.you td{background:var(--acc-soft)}
 .spark{display:block;color:var(--acc-text)}
 .spark polyline{fill:none;stroke:currentColor;stroke-width:1.6}
