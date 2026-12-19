@@ -1,8 +1,9 @@
-/* Shared report renderer. Each league file sets window.REPORTS[key] = {STARTERS, BENCH, WAIVER, DEFENSE, KICKERS, KEEPERS}; call initReport(key). KEEPERS is Best League and Oopsilons only. */
+/* Shared report renderer. Each league file sets window.REPORTS[key] = {STARTERS, BENCH, WAIVER, DEFENSE, KICKERS, QBS, KEEPERS}; call initReport(key). KEEPERS is Best League and Oopsilons only. */
 (function(){
 var COLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Status","Rush yds line","Rec yds line","Rec line","Anytime TD (DK)","Weather","Playoff SOS"];
 var DCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Status","Opp implied total","Game total (O/U)","Spread","Weather","Playoff SOS"];
 var KCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Status","FG made","Kicking pts","Weather","Playoff SOS"];
+var QCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Status","Pass yds line","Pass TD line","Rush yds line","Int line","Anytime TD (DK)","Weather","Playoff SOS"];
 var SLOT={BN:"Bench",WAIVER:"FA"};
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
 function pill(t,c){return '<span class="pill '+c+'">'+esc(t)+'</span>'}
@@ -37,6 +38,13 @@ var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,
 h+=tr(cells,KCOLS)});
 return h+"</tbody></table>"}
 function kickItems(rows){var L={K:"Starter",BN:"Bench",WAIVER:"FA"};return (rows||[]).map(function(p){return{p:p,label:L[p.slot]||p.slot}})}
+function qfpVal(p){var m=/^QB(\d+)$/.exec(String(p.fp||""));return m?parseInt(m[1],10):null}
+function qtable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,qfpVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+QCOLS.map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
+items.forEach(function(it){var p=it.p,t=tm[p.name];var pp=(p.pp==null||!t)?"\u2014":pill(p.pp.toFixed(1),t);var td=p.atd==="\u2014"||!p.atd?"\u2014":p.atdr?p.atd+" ("+p.atdr+")":p.atd;
+var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,projCell(p),(fm[p.name]?pill(p.fp,fm[p.name]):esc(p.fp||"\u2014")),statusCell(p.status),esc(p.py||"\u2014"),esc(p.pt||"\u2014"),esc(p.rush||"\u2014"),esc(p.ints||"\u2014"),esc(td),wxCell(p),sosCell(p,sm)];
+h+=tr(cells,QCOLS)});
+return h+"</tbody></table>"}
+function qbItems(rows){var L={QB:"Starter",BN:"Bench",WAIVER:"FA"};return (rows||[]).map(function(p){return{p:p,label:L[p.slot]||p.slot}})}
 var PCOLS=["#","Player","Pos","Owner","Cost","How","Years left","ROS","2026 pts","Value"];
 function signed1(v){var n=Math.round(v*10)/10;if(n===0)n=0;return (n>0?"+":"")+n.toFixed(1)}
 function ptsText(p){if(p.pts==null)return "\u2014";var t=(Math.round(p.pts*10)/10).toFixed(1);return p.prank?t+" \u00b7 "+p.prank:t}
@@ -108,6 +116,7 @@ $("t-bench").innerHTML=table(BENCH.slice().sort(byPP).map(function(p){return{p:p
 $("t-waiver").innerHTML=table(WAIVER.slice().sort(byPP).map(function(p){return{p:p,label:"FA"}}));
 var dt=$("t-def");if(dt)dt.innerHTML=dtable(defItems(d.DEFENSE||[]));
 var kt=$("t-kick");if(kt)kt.innerHTML=ktable(kickItems(d.KICKERS||[]));
+var qt=$("t-qb");if(qt)qt.innerHTML=qtable(qbItems(d.QBS||[]));
 var pk=$("t-keep");if(pk){var kr=d.KEEPERS||[];pk.innerHTML=kr.length?keepTable(kr):'<p class="cap">No keeper values this week.</p>'}
 var tr=$("t-trade");if(tr)tr.innerHTML=tradeHtml(d.META);
 var fb=$("t-faab");if(fb)fb.innerHTML=faabHtml(d.META);

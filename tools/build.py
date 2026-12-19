@@ -59,8 +59,9 @@ class Props:
         cell, quote = self.fw["cell"], self.fw["quote"]
         o = self.ovr.get(name, {})
         p = self.find(o.get("fwname", name), team)
-        out = dict(rush=DASH, rec=DASH, recs=DASH, atd=DASH, atdr="", pp=None, partial=False)
-        rn = yn = cn = None
+        out = dict(rush=DASH, rec=DASH, recs=DASH, atd=DASH, atdr="", pp=None, partial=False,
+                   py=DASH, pt=DASH, ints=DASH)
+        rn = yn = cn = pyn = ptn = inn = None
         if not p:
             return out
         def line(m):
@@ -73,12 +74,14 @@ class Props:
             ls = sorted(set(q[2] for q in qs))
             return c[0], (num(ls[0]) if len(ls) == 1 else num(ls[0]) + "\u2013" + num(ls[-1]))
         vals = {}
-        for k, m, key in [("rush", "player_rush_yds", "rn"), ("rec", "player_reception_yds", "yn"), ("recs", "player_receptions", "cn")]:
+        for k, m, key in [("rush", "player_rush_yds", "rn"), ("rec", "player_reception_yds", "yn"), ("recs", "player_receptions", "cn"),
+                          ("py", "player_pass_yds", "pyn"), ("pt", "player_pass_tds", "ptn"), ("ints", "player_pass_interceptions", "inn")]:
             v, r = line(m)
             vals[key] = v
             if v is not None:
                 out[k] = num(v) + (" (" + r + ")" if "\u2013" in r else "")
         rn, yn, cn = vals["rn"], vals["yn"], vals["cn"]
+        pyn, ptn, inn = vals["pyn"], vals["ptn"], vals["inn"]
         if yn is None and "yn" in o:
             yn = o["yn"]; out["rec"] = num(yn)
         if rn is None and "rn" in o:
@@ -98,8 +101,10 @@ class Props:
                 ip = sum(imp(v) for v in vs) / len(vs)
                 if rn is not None or yn is not None:
                     # Full PPR baseline. build_league re-scores pp with the league's own settings.
+                    # QB rows do not use this number; qb_prop_implied scores the passing lines.
                     out["pp"] = (rn or 0) * .1 + (yn or 0) * .1 + (cn or 0) + 6 * ip
         out["_yn"], out["_cn"], out["_rn"], out["_ip"] = yn, cn, rn, ip
+        out["_pyn"], out["_ptn"], out["_inn"] = pyn, ptn, inn
         return out
 
 
@@ -122,6 +127,92 @@ def prop_implied(S, pr, pos):
     td_key = "rec_td" if pos in ("WR", "TE") else "rush_td"
     return (rn * S.get("rush_yd", 0.1) + yn * S.get("rec_yd", 0.1)
             + cn * (S.get("rec", 1.0) + bonus) + S.get(td_key, 6.0) * ip)
+
+
+def _scoring_rate(S, key, default):
+    """League rate for one scoring key. A present number wins, including 0 and negatives.
+    The default is used only when the league did not set the key."""
+    S = S or {}
+    if key in S and isinstance(S[key], (int, float)) and not isinstance(S[key], bool):
+        return float(S[key])
+    return default
+
+
+def qb_prop_implied(S, pr):
+    """League points from the posted QB lines. None when no passing line was posted.
+
+    Passing yards use pass_yd (default 0.04), passing TDs use pass_td (default 4),
+    interceptions use pass_int (default -1), rushing yards use rush_yd (default 0.1),
+    and the anytime-TD probability uses rush_td (default 6) because that is the QB
+    scoring the touchdown, not throwing it. A missing line is left out. It is not
+    filled in as zero. Fumbles, completions, and yardage bonuses are not in these lines.
+    """
+    pr = pr or {}
+    pyn, ptn = pr.get("_pyn"), pr.get("_ptn")
+    if pyn is None and ptn is None:
+        return None
+    total = 0.0
+    if pyn is not None:
+        total += float(pyn) * _scoring_rate(S, "pass_yd", 0.04)
+    if ptn is not None:
+        total += float(ptn) * _scoring_rate(S, "pass_td", 4.0)
+    inn = pr.get("_inn")
+    if inn is not None:
+        total += float(inn) * _scoring_rate(S, "pass_int", -1.0)
+    rn = pr.get("_rn")
+    if rn is not None:
+        total += float(rn) * _scoring_rate(S, "rush_yd", 0.1)
+    ip = pr.get("_ip")
+    if ip is not None:
+        total += float(ip) * _scoring_rate(S, "rush_td", 6.0)
+    return total
+
+
+def qb_worth_listing(proj_pts, pr):
+    """An unrostered QB is listed when Sleeper projects him above zero, or a passing line is posted.
+
+    There is no top-N cap. A zero projection with no passing line is left off: the row would
+    be empty, and he is not a pickup this week.
+    """
+    if isinstance(proj_pts, (int, float)) and not isinstance(proj_pts, bool) and proj_pts > 0:
+        return True
+    pr = pr or {}
+    return pr.get("_pyn") is not None or pr.get("_ptn") is not None
+
+
+def _apply_qb_props(d, S, props, prev):
+    """Fill the QB prop columns. Internal _ fields stay off the row."""
+    if d.get("status") in SKIP_PROPS:
+        d["py"] = d["pt"] = d["ints"] = DASH
+        d["pp"] = None
+        return d
+    if props is None:
+        old = prev or {}
+        d["py"] = old.get("py") or DASH
+        d["pt"] = old.get("pt") or DASH
+        d["ints"] = old.get("ints") or DASH
+        if old.get("rush"):
+            d["rush"] = old["rush"]
+        if old.get("atd"):
+            d["atd"] = old["atd"]
+        if old.get("atdr"):
+            d["atdr"] = old["atdr"]
+        if old.get("pp") is not None:
+            d["pp"] = old.get("pp")
+            d["partial"] = bool(old.get("partial"))
+        return d
+    pr = props.get(d["name"], d.get("team"))
+    d["py"] = pr.get("py") or DASH
+    d["pt"] = pr.get("pt") or DASH
+    d["ints"] = pr.get("ints") or DASH
+    d["rush"] = pr.get("rush") or DASH
+    d["atd"] = pr.get("atd") or DASH
+    d["atdr"] = pr.get("atdr") or ""
+    implied = qb_prop_implied(S, pr)
+    d["pp"] = None if implied is None else round(implied, 3)
+    d["partial"] = implied is not None and any(pr.get(k) is None for k in ("_pyn", "_ptn", "_inn", "_rn", "_ip"))
+    return d
+
 
 
 # ------------------------------------------------------------------ FantasyPros matching
@@ -389,7 +480,7 @@ def weather_cell(ctx, team, opp, prev):
     return wx[key]
 
 
-def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def=None, prev_kick=None):
+def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def=None, prev_kick=None, prev_qb=None):
     """ctx: dict(week, players, proj{pid:entry}, stats{pid:stats}, games{team:(game,'vs'|'@',other)}, wx{team:text})."""
     L, R = bundle["league"], bundle["rosters"]
     S = L["scoring_settings"]
@@ -549,13 +640,19 @@ def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def
         log("WARNING: kicker table failed (%s); keeping its previous rows" % e)
         kickers = list(prev_kick or [])
 
+    try:
+        qbs = build_qbs(ctx, info, row, pts, S, me, rost, props, prev_rows)
+    except Exception as e:  # noqa: BLE001
+        log("WARNING: quarterback table failed (%s); keeping its previous rows" % e)
+        qbs = list(prev_qb or [])
+
     lineup = lineup_check(st, bn, labels, rp, me["starters"])
     s = me.get("settings", {})
     srt = sorted(R, key=lambda r: (-r["settings"].get("wins", 0), -(r["settings"].get("fpts", 0) + r["settings"].get("fpts_decimal", 0) / 100)))
     rank = [r["roster_id"] for r in srt].index(me["roster_id"]) + 1
     record = "%d-%d%s" % (s.get("wins", 0), s.get("losses", 0), ("-%d" % s["ties"]) if s.get("ties") else "")
     opp_name = opponent_name(bundle, me)
-    return dict(STARTERS=st, BENCH=bn, WAIVER=wv, DEFENSE=defense, KICKERS=kickers, meta=dict(
+    return dict(STARTERS=st, BENCH=bn, WAIVER=wv, DEFENSE=defense, KICKERS=kickers, QBS=qbs, meta=dict(
         name=L["name"], league_id=L["league_id"], teams=L["total_rosters"], season=L.get("season"),
         record=record, rank=rank, opponent=opp_name, slots=rp, bn=L["roster_positions"].count("BN"),
         reserve=L["settings"].get("reserve_slots") or 0, scoring=S, lineup=lineup))
@@ -697,6 +794,54 @@ def build_kickers(ctx, info, row, S, me, rost):
     return mine + fa
 
 
+def build_qbs(ctx, info, row, pts, S, me, rost, props, prev_rows):
+    """Your quarterbacks (starter, then bench), then every available unrostered QB worth listing.
+
+    Availability matches the waiver list: has a team, game not yet complete, not Out/IR/Doubtful/PUP/Sus/NA.
+    Worth listing means Sleeper projects more than zero points under this league's settings, or a passing
+    yard or passing TD line is posted. There is no top-N cap. A zero projection with no passing line is
+    left off. Rostered quarterbacks stay even on a bye or after they have played.
+    Prop-implied points use this league's passing and rushing rates, not the skill-player formula.
+    """
+    proj, games = ctx["proj"], ctx["games"]
+    prev_rows = prev_rows or {}
+    starters = set(me.get("starters") or [])
+    mine = []
+    for pid in me.get("players") or []:
+        q = info(pid)
+        if q.get("position") == "QB":
+            d = row(pid, "QB" if pid in starters else "BN")
+            _apply_qb_props(d, S, props, prev_rows.get((d["name"], d.get("team"))))
+            mine.append(d)
+    mine.sort(key=lambda r: (r["slot"] != "QB", -r["pn"], r.get("sid") or ""))
+    cands = []
+    for pid, x in proj.items():
+        q = info(pid)
+        if pid in rost or q.get("position") != "QB" or not q.get("team"):
+            continue
+        g = games.get(q["team"])
+        if not g or g[0].get("status") == "complete":
+            continue
+        if (q.get("injury_status") or "") in HELD_OUT:
+            continue
+        stat = x.get("stats") or {}
+        pr = None
+        if props is not None:
+            nm = (q.get("full_name") or pid).replace(" Sr.", "")
+            pr = props.get(nm, q.get("team"))
+        if not qb_worth_listing(pts(stat, "QB"), pr):
+            continue
+        cands.append((pts(stat, "QB"), pid))
+    cands.sort(key=lambda t: (-t[0], t[1]))
+    fa = []
+    for _, pid in cands:
+        d = row(pid, "WAIVER")
+        _apply_qb_props(d, S, props, prev_rows.get((d["name"], d.get("team"))))
+        fa.append(d)
+    fa.sort(key=lambda r: (r["pp"] is None, -(r["pp"] if r["pp"] is not None else 0), -r["pn"], r["name"]))
+    return mine + fa
+
+
 def opponent_name(bundle, me):
     mid = None
     for m in bundle["matchups"]:
@@ -805,6 +950,7 @@ def waiver_caption(wv):
 NOTES_STD = ["Projections: Sleeper (Rotowire feed) re-scored to this league's settings.",
              "Props: Fieldwork (DraftKings, FanDuel, BetMGM, BetRivers), cross-checked with Sharp Football Analysis and EVAnalytics. A dash means no line was posted.",
              "Kickers: your kickers, then the best available unrostered kickers, up to 10 (same availability rules as the waiver list). Sleeper proj uses this league's kicking settings. FG made and kicking points are the PrizePicks two-way over/under (standard line only; alternate and over-only prices are ignored). Kicking points mean 3 per field goal and 1 per extra point. When both lines are posted, extra points are kicking points minus 3 times field goals, and field goals are spread with Sleeper's distance mix. One line scales that Sleeper shape so the posted stat matches. Misses are not in the markets and are not deducted. A dash means the line was not posted, or scoring it would require a guess. Sleeper's 50+ makes are one bucket; a league that pays more for 60+ is scored at its 50-59 rate for that bucket.",
+             "Quarterbacks: your quarterbacks, then every available unrostered quarterback Sleeper projects above zero, plus any with a posted passing line (same availability rules as the waiver list; no top-N cutoff). A zero projection with no passing line is left off. Pass yds, pass TDs, rush yds and interceptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings: passing yards at pass_yd, passing TDs at pass_td, interceptions at pass_int, rushing yards at rush_yd, and the anytime-TD probability at rush_td (the quarterback scoring, not throwing). A missing line is left out, not filled in as zero. Fumbles and yardage bonuses are not in these lines.",
              "Game lines (total and spread) for the Defense table: ESPN (DraftKings).",
              "Weather: Open-Meteo hourly forecast at the kickoff hour at the stadium on the ESPN schedule, including neutral and international sites (the home city's weather is not assumed). (dome) is a confirmed fixed roof and is not an outdoor forecast. (roof ?) is a retractable roof; the numbers are outdoor, and the roof may be closed. (covered) is SoFi's fixed canopy: outdoor temperature and wind, and precipitation may not reach the field. (indoor ?) is an unrecognized indoor building, with no outdoor numbers. (final) has been played; (kickoff) is in progress. Bye, no forecast (past the 16-day horizon), no obs, and a dash were not filled in.",
              "Lines and forecasts can move before kickoff; re-check before lock."]
@@ -863,6 +1009,30 @@ def _long(r):
 
 def _list(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _qb_bullet(d):
+    """One line when the starter quarterback is on bye, or a free agent is clearly ahead."""
+    qs = d.get("QBS") or []
+    sq = next((r for r in qs if r.get("slot") == "QB"), None)
+    fa = [r for r in qs if r.get("slot") == "WAIVER" and r.get("status") not in ("Played", "Bye")]
+    if not sq or not fa:
+        return None
+    b = max(fa, key=lambda r: (r.get("pn") or 0, r.get("pp") if r.get("pp") is not None else -1))
+    if sq.get("status") == "Bye":
+        return "Your quarterback %s is on bye; the best free-agent quarterback is %s (%s proj)." % (sq["name"], b["name"], b["proj"])
+    if sq.get("status") == "Played":
+        return None
+    proj_ahead = (b.get("pn") or 0) >= (sq.get("pn") or 0) + 1.5
+    if sq.get("pp") is not None and b.get("pp") is not None:
+        if proj_ahead and b["pp"] >= sq["pp"] + 1.5:
+            return ("Free-agent quarterback %s (%.1f prop-implied, %s proj) is ahead of your %s (%.1f prop-implied, %s proj)."
+                    % (b["name"], b["pp"], b["proj"], sq["name"], sq["pp"], sq["proj"]))
+        return None
+    if proj_ahead and sq.get("pp") is None and b.get("pp") is None:
+        return ("Free-agent quarterback %s (%s proj) is ahead of your %s (%s proj). No quarterback prop was posted."
+                % (b["name"], b["proj"], sq["name"], sq["proj"]))
+    return None
 
 
 def _kicker_bullet(d):
@@ -956,6 +1126,9 @@ def quick_read(d):
     kick = _kicker_bullet(d)
     if kick:
         out.append(kick)
+    qb_line = _qb_bullet(d)
+    if qb_line:
+        out.append(qb_line)
     # status bullet
     played = [r for r in st + bn if r["status"] == "Played"]
     parts = []

@@ -56,6 +56,11 @@
         {"slot": "DEF", "name": "MIN D/ST", "pos": "DEF", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "7.2", "pn": 7.2, "pp": 8.1, "fp": "DEF4", "wx": "(dome)", "total": 43.5, "spread": -2.5, "opptot": 20.5, "sos": 1.1},
         {"slot": "WAIVER", "name": "GB D/ST", "pos": "DEF", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "6.0", "pn": 6, "pp": 5.4, "fp": "DEF11", "wx": "no forecast", "total": 43.5, "spread": 2.5, "opptot": 23.0}
       ],
+      "QBS": [
+        {"slot": "QB", "name": "Quinn Sample", "pos": "QB", "team": "KC", "opp": "vs LV (Sun)", "status": "Healthy", "proj": "18.4", "pn": 18.4, "pp": 17.2, "fp": "QB1", "py": "275.5", "pt": "1.5", "rush": "22.5", "ints": "0.5", "atd": "-150", "atdr": "", "wx": "(dome)", "sos": 1.05},
+        {"slot": "BN", "name": "River Sample", "pos": "QB", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "QB18", "py": "\u2014", "pt": "\u2014", "rush": "\u2014", "ints": "\u2014", "atd": "\u2014", "wx": "Bye"},
+        {"slot": "WAIVER", "name": "Avery Sample", "pos": "QB", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "16.1", "pn": 16.1, "pp": 15.4, "fp": "QB12", "py": "240", "pt": "1.5", "rush": "18", "ints": "0.5", "atd": "+120", "atdr": "+110 to +140", "wx": "42\u00b0F, 11 mph, Snow", "sos": 0.88}
+      ],
       "KICKERS": [
         {"slot": "K", "name": "Alex Sample", "pos": "K", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "8.5", "pn": 8.5, "pp": 9.2, "fp": "K1", "fg": "1.5", "kp": "7.5", "wx": "(dome)", "sos": 0.9},
         {"slot": "BN", "name": "Blake Sample", "pos": "K", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "\u2014", "wx": "Bye"},
