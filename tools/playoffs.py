@@ -187,11 +187,12 @@ def pair_history(teams, games):
 
 def history_note(seasons, pairs):
     if not seasons:
-        return "This league has no previous season on Sleeper, so there is no playoff history yet."
+        return "This league is in its first season, so there is no playoff history yet."
     covered = seasons[0] if len(seasons) == 1 else "%s\u2013%s" % (seasons[-1], seasons[0])
     if not pairs:
-        return "No prior playoff meetings between current managers in %s." % covered
-    return "Winners-bracket playoff games from %s, matched by Sleeper user id. Names are the current teams." % covered
+        return "None of the current teams met in the %s playoffs." % covered
+    return ("Playoff games between current teams from %s, including the championship "
+            "and the 3rd-place and 5th-place games. Names are the current team names." % covered)
 
 
 def player_pos(pid, players):
@@ -334,9 +335,9 @@ def build_league(lg, shared):
             weeks=list(PLAYOFF_WEEKS),
             used=used,
             baseline_weeks=sorted(shared["week_stats"]),
-            note=("Playoff SOS is Weeks 15-17 opponent fantasy points allowed to that position, "
-                  "divided by the league average of the same number. Above 1.00 is easier. "
-                  "The baseline uses final weeks only."),
+            note=("Each number rates a team's current starters by the NFL opponents they face "
+                  "in Weeks 15-17. Above 1.00 is easier than average, 1.00 is average, and "
+                  "below 1.00 is harder. The comparison uses completed weeks only."),
             teams=outlook,
         ),
     )

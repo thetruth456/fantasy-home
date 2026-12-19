@@ -55,6 +55,26 @@ table.grid td:nth-child(2){font-weight:400}
 table.grid td.nm{font-weight:600}
 table.grid td.own{background:var(--acc-soft)}
 td.games{white-space:normal;min-width:16rem;line-height:1.35;font-weight:400}
+.playoff-history .swipe{display:none}
+table.h2h{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
+table.h2h th,table.h2h td{padding:6px 5px;text-align:center;font-variant-numeric:tabular-nums}
+table.h2h th.row,table.h2h td.nm{position:sticky;left:0;z-index:1;text-align:left;white-space:normal;overflow-wrap:break-word;min-width:8.5rem;max-width:12.5rem;line-height:1.25}
+table.h2h th.row{z-index:2;background:var(--acc)}
+table.h2h td.nm{background:#fff;font-weight:600}
+table.h2h th.col{height:auto;min-height:11.5rem;vertical-align:bottom;padding:8px 3px 6px;min-width:2.15rem;max-width:2.6rem}
+table.h2h th.col span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:11px;line-height:1.15;letter-spacing:.01em}
+table.h2h td{min-width:2.15rem}
+table.h2h td.own{background:var(--acc-soft)}
+table.h2h-games td:nth-child(2){font-weight:400}
+table.h2h-games td:first-child,table.h2h-games td:nth-child(2){white-space:normal}
+table.h2h-games td.result{white-space:normal;overflow-wrap:break-word;font-weight:400;line-height:1.35;min-width:12rem}
+table.h2h-games td.result b{font-weight:700}
+table.outlook{table-layout:fixed;width:100%}
+table.outlook td:nth-child(2){font-weight:400}
+table.outlook td.nm{font-weight:600;white-space:normal;overflow-wrap:break-word}
+table.outlook th,table.outlook td{text-align:center}
+table.outlook th:first-child,table.outlook td.nm{text-align:left;width:34%}
+table.outlook th:not(:first-child),table.outlook td:not(.nm){width:16.5%}
 tr.you td{background:var(--acc-soft)}
 .spark{display:block;color:var(--acc-text)}
 .spark polyline{fill:none;stroke:currentColor;stroke-width:1.6}
@@ -63,7 +83,24 @@ tr.you td{background:var(--acc-soft)}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:8px 0 0}
 dt{color:var(--acc-text);font-weight:700}dd{margin:0}
 footer{max-width:1400px;margin:0 auto;padding:0 16px 32px;color:var(--mut);font-size:12px}
-@media(max-width:600px){h1{font-size:20px}dl{grid-template-columns:1fr;gap:0}dt{margin-top:8px}.wrap{padding:12px 10px 32px}section{padding:12px}.brand{font-size:16px}.site .in{padding:8px 10px}td.wx{min-width:7.2rem;max-width:9.5rem;font-size:11.5px}}
+@media(max-width:600px){h1{font-size:20px}dl{grid-template-columns:1fr;gap:0}dt{margin-top:8px}.wrap{padding:12px 10px 32px}section{padding:12px}.brand{font-size:16px}.site .in{padding:8px 10px}td.wx{min-width:7.2rem;max-width:9.5rem;font-size:11.5px}
+.playoff-history .swipe{display:block}
+table.h2h th.row,table.h2h td.nm{min-width:7.2rem;max-width:8.6rem;font-size:12px}
+table.h2h th.col{min-height:11.5rem}
+table.h2h th,table.h2h td{padding:5px 4px}
+table.outlook{font-size:12px}
+table.outlook th,table.outlook td{padding:6px 4px}
+table.outlook .pill{padding:1px 6px}
+table.h2h-games td.result{min-width:0}
+table.h2h-games th,table.h2h-games td{padding:6px 6px}
+table.h2h-games thead{display:none}
+table.h2h-games,table.h2h-games tbody,table.h2h-games tr,table.h2h-games td{display:block;width:auto}
+table.h2h-games tr{padding:8px 10px;border-bottom:1px solid var(--line)}
+table.h2h-games tr:last-child{border-bottom:0}
+table.h2h-games td{border:0;padding:1px 0;text-align:left}
+table.h2h-games td:first-child,table.h2h-games td:nth-child(2){display:inline;color:var(--mut);font-size:12px;font-weight:600}
+table.h2h-games td:nth-child(2):before{content:" · "}
+table.h2h-games td.result{margin-top:2px}}
 @media print{.ctl{display:none}.scroll{overflow:visible}.site{position:static}}
 
 /* refresh button */

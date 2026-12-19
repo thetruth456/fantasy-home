@@ -1,31 +1,44 @@
-/* Playoff history and team playoff SOS, one league per data file
+/* Playoff history and team playoff outlook, one league per data file
    (<key>-playoff-data.js, tools/playoffs.py). Rendered under Power Rankings. */
 (function(){
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
 function f2(v){return (Math.round(v*100)/100).toFixed(2)}
 function pill(t,c){return '<span class="pill '+c+'">'+t+'</span>'}
-function tiers(vals,good){var idx=vals.map(function(v,i){return i}).sort(function(a,b){return good?vals[b]-vals[a]:vals[a]-vals[b]});
-var n=vals.length,out=[];idx.forEach(function(i,r){out[i]=r<Math.round(n/3)?"success":r<Math.round(2*n/3)?"warning":"danger"});
-vals.forEach(function(v,i){vals.forEach(function(w,j){if(v===w&&rk(out[j])<rk(out[i]))out[i]=out[j]})});return out}
-function rk(c){return c==="success"?0:c==="warning"?1:2}
 function rec(w,l,t){return w+"-"+l+(t?"-"+t:"")}
-function shortName(nm){var s=String(nm||"");return s.length>12?s.slice(0,11)+"\u2026":s}
 function seasonsText(seasons){if(!seasons||!seasons.length)return "";
 var a=seasons.slice().sort();return a.length===1?a[0]:a[0]+"\u2013"+a[a.length-1]}
-function sosCell(v,tier){if(typeof v!=="number"||!isFinite(v))return "\u2014";return pill(f2(v),tier)}
+function sosTier(v){if(typeof v!=="number"||!isFinite(v))return "";
+var n=Math.round(v*100)/100;return n>1?"success":n<1?"danger":"warning"}
+function sosCell(v){if(typeof v!=="number"||!isFinite(v))return "\u2014";return pill(f2(v),sosTier(v))}
+
+function historyCaption(H){
+var seasons=H.seasons||[],pairs=H.pairs||[];
+if(!seasons.length)return "This league is in its first season, so there is no playoff history yet.";
+var span=seasonsText(seasons);
+if(H.empty||!pairs.length)return "None of the current teams met in the "+span+" playoffs.";
+var cap="Playoff games between current teams from "+span+", including the championship and the 3rd-place and 5th-place games. Names are the current team names. Read across a row for that team\u2019s record against the team named at the top of the column. A dash means those two teams have not met in these playoffs.";
+if(H.skipped&&H.skipped.length)cap+=" One earlier season could not be loaded.";
+return cap}
+
+function outlookCaption(O){
+var used=O.used||"starters";
+var who=used==="starters"?"current starters":"current starters, or the full roster when no starters are set";
+var cap="Each number rates a team\u2019s "+who+" by the NFL opponents they face that week. It compares how many fantasy points those opponents have allowed to the same position this season with a typical NFL team. Above 1.00 is easier than average, 1.00 is average, and below 1.00 is harder. Overall averages Weeks 15\u201317. Teams are listed from the easiest overall slate to the hardest.";
+var weeks=O.baseline_weeks||[];
+if(weeks.length)cap+=" The comparison uses completed weeks "+weeks[0]+"\u2013"+weeks[weeks.length-1]+".";
+cap+=" A starter with no NFL team is left out of that team\u2019s average.";
+return cap}
 
 function historySection(H){
 if(!H)return "";
-var T=H.teams||[],pairs=H.pairs||[],byRid={},byUid={};
-T.forEach(function(t){byRid[t.rid]=t});
-(pairs||[]).forEach(function(p){byUid[p.uid_a]=p.rid_a;byUid[p.uid_b]=p.rid_b});
-var h='<section><h2>Head-to-head playoff history</h2><p class="cap">'+esc(H.note||"")+(H.seasons&&H.seasons.length?" Seasons covered: "+esc(seasonsText(H.seasons))+".":"")+"</p>";
+var T=H.teams||[],pairs=H.pairs||[];
+var h='<section class="playoff-history"><h2>Head-to-head playoff history</h2><p class="cap">'+esc(historyCaption(H))+"</p>";
 if(H.empty||!pairs.length){
-if(H.seasons&&H.seasons.length)h+='<p class="cap">No current managers have met in those playoffs.</p>';
 h+="</section>";
 return h}
-h+='<div class="scroll"><table class="grid"><thead><tr><th>Team</th>';
-T.forEach(function(t){h+='<th title="'+esc(t.name)+'">'+esc(shortName(t.name))+"</th>"});
+h+='<p class="cap swipe">Swipe the grid sideways to see every opponent. Team names stay on the left.</p>';
+h+='<div class="scroll"><table class="grid h2h"><thead><tr><th class="row">Team</th>';
+T.forEach(function(t){h+='<th class="col" title="'+esc(t.name)+'"><span>'+esc(t.name)+"</span></th>"});
 h+="</tr></thead><tbody>";
 var recs={};
 pairs.forEach(function(p){
@@ -41,12 +54,19 @@ h+="<td>"+(cell||"\u2014")+"</td>";
 });
 h+="</tr>"});
 h+="</tbody></table></div>";
-h+='<div class="scroll mt"><table><thead><tr><th>Managers</th><th>Record</th><th>Games</th></tr></thead><tbody>';
+var games=[];
 pairs.forEach(function(p){
-var games=(p.games||[]).map(function(g){
-return esc(g.season)+" Week "+g.week+" "+esc(g.round)+" "+f2(g.pts_a)+"\u2013"+f2(g.pts_b);
-}).join("; ");
-h+="<tr><td>"+esc(p.name_a)+" vs "+esc(p.name_b)+"</td><td>"+rec(p.wins_a,p.wins_b,p.ties)+"</td><td class=\"games\">"+games+"</td></tr>";
+(p.games||[]).forEach(function(g){
+games.push({season:g.season,week:g.week,round:g.round,a:p.name_a,b:p.name_b,pa:g.pts_a,pb:g.pts_b});
+})});
+games.sort(function(x,y){return String(y.season).localeCompare(String(x.season))||(+y.week)-(+x.week)||String(x.a).localeCompare(String(y.a))});
+h+='<div class="scroll mt"><table class="h2h-games"><thead><tr><th>When</th><th>Round</th><th>Result</th></tr></thead><tbody>';
+games.forEach(function(g){
+var result;
+if(g.pa>g.pb)result="<b>"+esc(g.a)+"</b> beat "+esc(g.b)+" "+f2(g.pa)+"\u2013"+f2(g.pb);
+else if(g.pb>g.pa)result="<b>"+esc(g.b)+"</b> beat "+esc(g.a)+" "+f2(g.pb)+"\u2013"+f2(g.pa);
+else result=esc(g.a)+" tied "+esc(g.b)+" "+f2(g.pa)+"\u2013"+f2(g.pb);
+h+="<tr><td>"+esc(g.season)+" Week "+esc(g.week)+"</td><td>"+esc(g.round)+'</td><td class="result">'+result+"</td></tr>";
 });
 h+="</tbody></table></div></section>";
 return h}
@@ -54,19 +74,14 @@ return h}
 function outlookSection(O){
 if(!O||!O.teams||!O.teams.length)return "";
 var weeks=O.weeks||[15,16,17],rows=O.teams;
-var overall=rows.map(function(t){return typeof t.overall==="number"?t.overall:0});
-var tO=tiers(overall,true);
-var weekTiers={};
-weeks.forEach(function(w){weekTiers[w]=tiers(rows.map(function(t){var v=t.weeks&&t.weeks[String(w)];return typeof v==="number"?v:0}),true)});
-var base=(O.baseline_weeks&&O.baseline_weeks.length)?" Baseline weeks: "+O.baseline_weeks[0]+"\u2013"+O.baseline_weeks[O.baseline_weeks.length-1]+".":"";
-var h='<section><h2>Playoff schedule outlook</h2><p class="cap">'+esc(O.note||"")+" Averaged over current "+esc(O.used||"starters")+"."+esc(base)+" Sorted easiest overall first.</p>";
-h+='<div class="scroll"><table><thead><tr><th>Team</th>';
+var h='<section class="playoff-outlook"><h2>Playoff schedule outlook</h2><p class="cap">'+esc(outlookCaption(O))+"</p>";
+h+='<div class="scroll"><table class="outlook"><thead><tr><th>Team</th>';
 weeks.forEach(function(w){h+="<th>Week "+w+"</th>"});
 h+="<th>Overall</th></tr></thead><tbody>";
-rows.forEach(function(t,i){
-h+="<tr><td>"+esc(t.name)+"</td>";
-weeks.forEach(function(w){var v=t.weeks&&t.weeks[String(w)];h+="<td>"+(typeof v==="number"?sosCell(v,weekTiers[w][i]):"\u2014")+"</td>"});
-h+="<td>"+(typeof t.overall==="number"?sosCell(t.overall,tO[i]):"\u2014")+"</td></tr>";
+rows.forEach(function(t){
+h+='<tr><td class="nm">'+esc(t.name)+"</td>";
+weeks.forEach(function(w){var v=t.weeks&&t.weeks[String(w)];h+="<td>"+(typeof v==="number"?sosCell(v):"\u2014")+"</td>"});
+h+="<td>"+(typeof t.overall==="number"?sosCell(t.overall):"\u2014")+"</td></tr>";
 });
 h+="</tbody></table></div></section>";
 return h}

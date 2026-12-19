@@ -714,11 +714,15 @@ class Playoffs(unittest.TestCase):
         self.assertEqual(pairs[0]["wins_b"], 0)
         self.assertEqual(len(pairs[0]["games"]), 2)
         self.assertEqual(pairs[0]["games"][0]["pts_a"], 101.25)
-        self.assertNotIn("gone", playoffs.history_note(["2025", "2024"], pairs))
+        note = playoffs.history_note(["2025", "2024"], pairs)
+        self.assertNotIn("gone", note)
+        self.assertNotIn("Sleeper user id", note)
+        self.assertIn("2024–2025", note)
 
     def test_empty_history_says_so_instead_of_inventing_games(self):
-        self.assertIn("no previous season", playoffs.history_note([], []))
-        self.assertIn("No prior playoff meetings", playoffs.history_note(["2025"], []))
+        self.assertIn("first season", playoffs.history_note([], []))
+        self.assertIn("None of the current teams met", playoffs.history_note(["2025"], []))
+        self.assertNotIn("Sleeper user id", playoffs.history_note(["2025"], []))
         self.assertEqual(playoffs.pair_history(
             [dict(rid=1, uid="u1", name="North", starters=[], players=[])], []), [])
 

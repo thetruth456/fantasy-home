@@ -192,9 +192,9 @@ const hist = playoffs.buildPlayoffs({
     seasons: ["2025", "2024"],
     empty: false,
     note: "Winners-bracket playoff games from 2024–2025, matched by Sleeper user id. Names are the current teams.",
-    teams: [{ rid: 1, name: "Free Aaron" }, { rid: 2, name: "Cooked" }],
+    teams: [{ rid: 1, name: "MarshawnLynchPleaseSaveMe" }, { rid: 2, name: "Cooked" }],
     pairs: [{
-      uid_a: "a", uid_b: "b", rid_a: 1, rid_b: 2, name_a: "Free Aaron", name_b: "Cooked",
+      uid_a: "a", uid_b: "b", rid_a: 1, rid_b: 2, name_a: "MarshawnLynchPleaseSaveMe", name_b: "Cooked",
       wins_a: 1, wins_b: 1, ties: 0,
       games: [
         { season: "2024", week: 15, round: "Round 1", pts_a: 101.25, pts_b: 99 },
@@ -206,22 +206,28 @@ const hist = playoffs.buildPlayoffs({
     weeks: [15, 16, 17], used: "starters", baseline_weeks: [1, 14],
     note: "Playoff SOS is Weeks 15-17 opponent fantasy points allowed to that position, divided by the league average of the same number. Above 1.00 is easier. Each team number averages the current starters.",
     teams: [
-      { rid: 1, name: "Free Aaron", weeks: { "15": 1.12, "16": 0.91, "17": 1.04 }, overall: 1.02 },
+      { rid: 1, name: "MarshawnLynchPleaseSaveMe", weeks: { "15": 1.12, "16": 0.91, "17": 1.00 }, overall: 1.02 },
       { rid: 2, name: "Cooked", weeks: { "15": 0.88, "16": 0.95, "17": 1.2 }, overall: 1.01 },
     ],
   },
 });
 if (!hist.includes("Head-to-head playoff history") || !hist.includes("Playoff schedule outlook")) fail("playoff sections missing");
-if (!hist.includes("Seasons covered: 2024–2025")) fail("covered seasons missing");
-if (!hist.includes("1-1") || !hist.includes("2025 Week 17 Championship")) fail("playoff record or game missing");
+if (!hist.includes("from 2024–2025")) fail("covered seasons missing");
+if (!hist.includes("1-1") || !hist.includes("2025 Week 17") || !hist.includes("Championship")) fail("playoff record or game missing");
 if (!hist.includes("101.25") || !hist.includes("120.50")) fail("playoff scores missing");
-if (!hist.includes("1.12") || !hist.includes("Averaged over current starters")) fail("team playoff SOS missing");
+if (!hist.includes("<b>Cooked</b> beat MarshawnLynchPleaseSaveMe 120.50–110.00")) fail("championship result did not name the winner first");
+if (!hist.includes("<b>MarshawnLynchPleaseSaveMe</b> beat Cooked 101.25–99.00")) fail("round 1 result did not name the winner first");
+if (hist.includes("MarshawnLyn…") || hist.includes("CeeDees Sea")) fail("history grid truncated a team name");
+if (!hist.includes('title="MarshawnLynchPleaseSaveMe"') || !hist.includes(">MarshawnLynchPleaseSaveMe</span>")) fail("history grid hid the full team name");
+if (!hist.includes("1.12") || !hist.includes("easier than average")) fail("team playoff outlook missing");
+if (!hist.includes('pill success">1.12') || !hist.includes('pill danger">0.91') || !hist.includes('pill warning">1.00')) fail("outlook colors do not follow the 1.00 line");
+if (hist.includes("Sleeper user id") || hist.includes("Playoff SOS") || hist.includes("Baseline weeks") || hist.includes("Seasons covered:")) fail("playoff captions still use internal wording");
 if (hist.includes("(you)") || hist.includes("kfelder") || hist.includes('class="you"')) fail("playoff view highlighted Kyle");
 const emptyHist = playoffs.buildPlayoffs({
   history: { seasons: [], empty: true, note: "This league has no previous season on Sleeper, so there is no playoff history yet.", teams: [], pairs: [] },
   outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
 });
-if (!emptyHist.includes("no previous season")) fail("empty history was not stated");
-if (emptyHist.includes("Nothing earlier is on Sleeper")) fail("empty history repeated itself");
+if (!emptyHist.includes("first season")) fail("empty history was not stated");
+if (emptyHist.includes("Nothing earlier is on Sleeper") || emptyHist.includes("no previous season on Sleeper")) fail("empty history repeated itself or used internal wording");
 if (emptyHist.includes("1-0") || emptyHist.includes("Championship")) fail("empty history invented a game");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch, playoffs");
