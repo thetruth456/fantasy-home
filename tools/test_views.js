@@ -220,6 +220,17 @@ if (!hist.includes("<b>MarshawnLynchPleaseSaveMe</b> beat Cooked <span class=\"s
 if (hist.includes("MarshawnLyn…") || hist.includes("CeeDees Sea")) fail("history grid truncated a team name");
 if (!hist.includes('title="MarshawnLynchPleaseSaveMe"') || !hist.includes(">MarshawnLynchPleaseSaveMe</span>")) fail("history grid hid the full team name");
 if (!hist.includes('class="h2h-phone"') || !hist.includes('<span class="rec">1-1</span> vs Cooked') || !hist.includes('<span class="rec">1-1</span> vs MarshawnLynchPleaseSaveMe')) fail("phone history did not list each team's opponents");
+const quietHist = playoffs.buildPlayoffs({
+  history: {
+    seasons: ["2025"], empty: false,
+    teams: [{ rid: 1, name: "Alpha" }, { rid: 2, name: "Beta" }, { rid: 3, name: "Quiet Team" }],
+    pairs: [{ rid_a: 1, rid_b: 2, name_a: "Alpha", name_b: "Beta", wins_a: 1, wins_b: 0, ties: 0,
+      games: [{ season: "2025", week: 16, round: "Round 2", pts_a: 110, pts_b: 90 }] }],
+  },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Alpha", weeks: { "15": 1.1 }, overall: 1.1 }] },
+});
+if (quietHist.indexOf('h2h-team-name">Alpha') > quietHist.indexOf("no playoff games against current teams")) fail("phone history did not put teams with meetings first");
+if (!quietHist.includes("1 team has no playoff games against current teams") || !quietHist.includes("Quiet Team")) fail("phone history did not summarize teams with no meetings");
 if (!hist.includes('data-k="Week 15"') || !hist.includes('data-k="Overall"')) fail("outlook week labels missing for the phone layout");
 if (!hist.includes("1.12") || !hist.includes("easier than average")) fail("team playoff outlook missing");
 if (!hist.includes('pill success">1.12') || !hist.includes('pill danger">0.91') || !hist.includes('pill warning">1.00')) fail("outlook colors do not follow the 1.00 line");

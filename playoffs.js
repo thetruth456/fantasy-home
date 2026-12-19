@@ -56,6 +56,7 @@ h+="<td>"+(cell||"\u2014")+"</td>";
 h+="</tr>"});
 h+="</tbody></table></div>";
 h+='<div class="h2h-phone">';
+var withGames=[],without=[];
 T.forEach(function(row){
 var opps=[];
 T.forEach(function(col){
@@ -63,13 +64,16 @@ if(row.rid===col.rid)return;
 var cell=recs[row.rid+"|"+col.rid];
 if(cell)opps.push({name:col.name,rec:cell});
 });
-h+='<div class="h2h-team"><div class="h2h-team-name">'+esc(row.name)+"</div>";
-if(!opps.length)h+='<p class="cap">No playoff games against current teams.</p>';
-else{
-h+="<ul>";
-opps.forEach(function(o){h+='<li><span class="rec">'+esc(o.rec)+"</span> vs "+esc(o.name)+"</li>"});
-h+="</ul>"}
-h+="</div>"});
+if(opps.length)withGames.push({name:row.name,opps:opps});
+else without.push(row.name);
+});
+withGames.forEach(function(row){
+h+='<div class="h2h-team"><div class="h2h-team-name">'+esc(row.name)+"</div><ul>";
+row.opps.forEach(function(o){h+='<li><span class="rec">'+esc(o.rec)+"</span> vs "+esc(o.name)+"</li>"});
+h+="</ul></div>"});
+if(without.length){
+h+='<details class="h2h-none"><summary>'+without.length+(without.length===1?" team has":" teams have")+" no playoff games against current teams</summary><p>"+without.map(esc).join(", ")+"</p></details>";
+}
 h+="</div>";
 var games=[];
 pairs.forEach(function(p){
