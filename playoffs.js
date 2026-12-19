@@ -220,41 +220,41 @@ if(typeof p.proj==="number")bit+=", proj "+f2(p.proj);
 return bit}).join("; ")}
 function previewSection(P,league){
 if(!P)return "";
-var h='<section class="playoff-preview"><h2>Matchup previews</h2>';
+var h='<section class="playoff-preview" id="playoff-preview"><h2>Matchup previews</h2>';
 h+='<p class="cap">'+esc(P.note||"")+" "+esc(P.odds_note||"")+"</p>";
 if(!P.started){h+="</section>";return h}
 (P.games||[]).forEach(function(g){
 h+='<article class="preview-game"><h3 class="subh">'+esc(g.round)+": "+esc(g.a.name)+" vs "+esc(g.b.name)+"</h3>";
 if(g.live&&(typeof g.a.pts==="number"||typeof g.b.pts==="number"))
-h+='<p class="preview-line"><span class="k">Score so far</span> '+esc(g.a.name)+" "+f2(g.a.pts||0)+", "+esc(g.b.name)+" "+f2(g.b.pts||0)+"</p>";
+h+='<p class="preview-line"><span class="k">Score so far:</span> '+esc(g.a.name)+" "+f2(g.a.pts||0)+", "+esc(g.b.name)+" "+f2(g.b.pts||0)+"</p>";
 if(g.decided&&g.winner)
-h+='<p class="preview-line"><span class="k">Result</span> '+esc(g.winner===g.a.rid?g.a.name:g.b.name)+" won</p>";
-h+='<p class="preview-line"><span class="k">Title odds now</span> '+esc(g.a.name)+" "+pct(g.a.title)+", "+esc(g.b.name)+" "+pct(g.b.title)+"</p>";
+h+='<p class="preview-line"><span class="k">Result:</span> '+esc(g.winner===g.a.rid?g.a.name:g.b.name)+" won</p>";
+h+='<p class="preview-line"><span class="k">Title odds now:</span> '+esc(g.a.name)+" "+pct(g.a.title)+", "+esc(g.b.name)+" "+pct(g.b.title)+"</p>";
 if(g.stake&&typeof g.stake.a_win==="number"){
-h+='<p class="preview-line"><span class="k">If '+esc(g.a.name)+" wins</span> "+esc(g.a.name)+" "+pct(g.stake.a_win)+", "+esc(g.b.name)+" "+pct(g.stake.b_loss)+"</p>";
-h+='<p class="preview-line"><span class="k">If '+esc(g.b.name)+" wins</span> "+esc(g.b.name)+" "+pct(g.stake.b_win)+", "+esc(g.a.name)+" "+pct(g.stake.a_loss)+"</p>";
-}else if(g.stake&&g.stake.note)h+='<p class="preview-line"><span class="k">Title odds</span> '+esc(g.stake.note)+"</p>";
+h+='<p class="preview-line"><span class="k">If '+esc(g.a.name)+" wins:</span> "+esc(g.a.name)+" "+pct(g.stake.a_win)+", "+esc(g.b.name)+" "+pct(g.stake.b_loss)+"</p>";
+h+='<p class="preview-line"><span class="k">If '+esc(g.b.name)+" wins:</span> "+esc(g.b.name)+" "+pct(g.stake.b_win)+", "+esc(g.a.name)+" "+pct(g.stake.a_loss)+"</p>";
+}else if(g.stake&&g.stake.note)h+='<p class="preview-line"><span class="k">Title odds:</span> '+esc(g.stake.note)+"</p>";
 var h2hNote=(g.h2h&&g.h2h.played)?(g.a.name+" is "+g.h2h.wins_a+"-"+g.h2h.wins_b+(g.h2h.ties?"-"+g.h2h.ties:"")+" against "+g.b.name+" in these playoffs."):((g.h2h&&g.h2h.note)||"These two teams have not met in the playoffs on record.");
-h+='<p class="preview-line"><span class="k">Playoff meetings</span> '+esc(h2hNote)+"</p>";
+h+='<p class="preview-line"><span class="k">Playoff meetings:</span> '+esc(h2hNote)+"</p>";
 if(g.h2h&&g.h2h.games&&g.h2h.games.length){
 h+='<ul class="preview-h2h">';
 g.h2h.games.forEach(function(m){
 var left=m.pts_a>m.pts_b?g.a.name:g.b.name;
 h+="<li>"+esc(m.season)+" Week "+esc(m.week)+" "+esc(m.round)+": "+esc(left)+" "+f2(Math.max(m.pts_a,m.pts_b))+"\u2013"+f2(Math.min(m.pts_a,m.pts_b))+"</li>"});
 h+="</ul>"}
-h+='<p class="preview-line"><span class="k">Week '+esc(g.week)+" outlook</span> "+esc(g.a.name)+" "+esc(outlookText(g.a.outlook))+", "+esc(g.b.name)+" "+esc(outlookText(g.b.outlook))+". Above 1.00 is easier.</p>";
-h+='<p class="preview-line"><span class="k">'+esc(g.a.name)+" starters</span> "+starterLine(g.a)+"</p>";
-h+='<p class="preview-line"><span class="k">'+esc(g.b.name)+" starters</span> "+starterLine(g.b)+"</p>";
+h+='<p class="preview-line"><span class="k">Week '+esc(g.week)+" outlook:</span> "+esc(g.a.name)+" "+esc(outlookText(g.a.outlook))+", "+esc(g.b.name)+" "+esc(outlookText(g.b.outlook))+". Above 1.00 is easier.</p>";
+h+='<p class="preview-line"><span class="k">'+esc(g.a.name)+" starters:</span> "+starterLine(g.a)+"</p>";
+h+='<p class="preview-line"><span class="k">'+esc(g.b.name)+" starters:</span> "+starterLine(g.b)+"</p>";
 h+="</article>"});
 (P.unset||[]).forEach(function(u){h+='<p class="cap">'+esc(u.round)+": "+esc(u.note)+"</p>"});
 if(P.byes&&P.byes.length){
-h+='<p class="preview-line"><span class="k">Bye this round</span> '+P.byes.map(function(t){
+h+='<p class="preview-line"><span class="k">Bye this round:</span> '+P.byes.map(function(t){
 return esc(t.name)+" ("+pct(t.title)+" title odds)"}).join(", ")+".</p>"}
 h+="</section>";
 return h}
 function starsSection(S){
 if(!S)return "";
-var h='<section class="playoff-stars"><h2>Playoff stars</h2><p class="cap">'+esc(S.note||"")+"</p>";
+var h='<section class="playoff-stars" id="playoff-stars"><h2>Playoff stars</h2><p class="cap">'+esc(S.note||"")+"</p>";
 if(S.games&&S.games.length){
 h+='<div class="scroll"><table class="stars"><thead><tr><th>Player</th><th>Team</th><th>When</th><th>Points</th></tr></thead><tbody>';
 S.games.forEach(function(r){
@@ -272,7 +272,7 @@ h+="</section>";
 return h}
 function blunderSection(B){
 if(!B)return "";
-var h='<section class="playoff-blunders"><h2>Bench blunders</h2>';
+var h='<section class="playoff-blunders" id="playoff-blunders"><h2>Bench blunders</h2>';
 h+='<h3 class="subh">Would have won with the best lineup</h3><p class="cap">'+esc(B.note_past||"")+"</p>";
 if(B.past&&B.past.length){
 h+='<div class="scroll"><table class="blunders"><thead><tr><th>When</th><th>Team</th><th>Opponent</th><th>Actual</th><th>Best lineup</th><th>Gap</th></tr></thead><tbody>';
@@ -290,7 +290,7 @@ h+="</section>";
 return h}
 function cardsSection(D){
 if(!D||!D.preview)return "";
-var h='<section class="playoff-cards"><h2>Shareable playoff cards</h2><p class="cap">Portrait cards for a group chat, drawn in this browser. Download a PNG or share it if the phone allows that.</p><div class="card-actions">';
+var h='<section class="playoff-cards" id="playoff-cards"><h2>Shareable playoff cards</h2><p class="cap">Portrait cards for a group chat, drawn in this browser. Download a PNG or share it if the phone allows that.</p><div class="card-actions">';
 (D.preview.games||[]).forEach(function(g,i){
 h+='<button type="button" class="card-btn" data-card="game" data-i="'+i+'">Card: '+esc(g.a.name)+" vs "+esc(g.b.name)+"</button>"});
 (D.odds||[]).forEach(function(t,i){
@@ -333,7 +333,8 @@ ctx.fillStyle="#ffffff";ctx.font="500 28px system-ui,sans-serif";
 if(g.stake&&typeof g.stake.a_win==="number"){
 y=wrapText(ctx,"If "+g.a.name+" wins: "+pct(g.stake.a_win)+" / "+pct(g.stake.b_loss),64,y,952,36,2);
 y=wrapText(ctx,"If "+g.b.name+" wins: "+pct(g.stake.b_win)+" / "+pct(g.stake.a_loss),64,y,952,36,2)}
-y=wrapText(ctx,(g.h2h&&g.h2h.note)||"",64,y+8,952,36,2);
+var h2hCard=(g.h2h&&g.h2h.played)?(g.a.name+" is "+g.h2h.wins_a+"-"+g.h2h.wins_b+" against "+g.b.name+" in these playoffs."):((g.h2h&&g.h2h.note)||"");
+y=wrapText(ctx,h2hCard,64,y+8,952,36,2);
 y=wrapText(ctx,"Outlook: "+g.a.name+" "+outlookText(g.a.outlook)+"; "+g.b.name+" "+outlookText(g.b.outlook),64,y,952,36,3);
 y=wrapText(ctx,g.a.name+": "+(((g.a.starters||{}).starters)||[]).map(function(p){return p.name+(typeof p.proj==="number"?" "+f2(p.proj):"")}).join(", "),64,y+8,952,36,3);
 wrapText(ctx,g.b.name+": "+(((g.b.starters||{}).starters)||[]).map(function(p){return p.name+(typeof p.proj==="number"?" "+f2(p.proj):"")}).join(", "),64,y,952,36,3);
