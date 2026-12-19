@@ -30,7 +30,7 @@ function team(rid, name, extra) {
   }, extra || {});
 }
 const base = {
-  key: "best", title: "Best League", nbye: 2, nteams: 2, nplay: 6, cur: 10, reg_end: 14, last: 9,
+  key: "best", title: "Best League", nbye: 2, nteams: 12, nplay: 6, last_place: 12, cur: 10, reg_end: 14, last: 9,
   sims: 1000, asof: "2026-11-15T00:00:00Z", g0: 7, pstart: 15, end: 17,
   pw: { strength: 0.4, playoff: 0.3, first: 0.15, title: 0.15 },
   beta0: 0.51, beta_now: 0.74, sd_noise: 12, tau_now: 4.2, keepers_n: 0,
@@ -47,6 +47,9 @@ const base = {
 const html = power.buildPower(base);
 if (html.indexOf("Odds through the season") < 0) fail("odds chart missing");
 if (html.indexOf("Championship %") < 0) fail("championship toggle missing");
+if (html.indexOf("Reach the final") < 0) fail("reach-the-final toggle missing");
+if (html.indexOf("12th place") < 0) fail("last-place toggle missing");
+if (html.indexOf("chance of finishing last") < 0) fail("last-place caption missing");
 if (html.indexOf("Playoff %") < 0 || html.indexOf("Bye %") < 0) fail("playoff or bye toggle missing");
 if (html.indexOf("Odds through the season") > html.indexOf("at stake this week")) fail("odds chart is no longer first");
 if (html.indexOf("Methodology") > html.indexOf("at stake this week")) fail("stake table is not below the existing sections");
@@ -180,6 +183,7 @@ if (done.includes("Bubble:")) fail("final snapshot still has a bubble");
 if (!done.includes("after week 14")) fail("final snapshot is not labeled with the last regular-season week");
 if (!done.includes("Playoff and bye rates after week 14")) fail("odds chart does not say the field is final");
 if (!done.includes("Championship %")) fail("final snapshot lost the championship toggle");
+if (!done.includes("Reach the final")) fail("final snapshot lost the reach-the-final toggle");
 if (!done.includes("34.5% to win it all")) fail("simulated title odds missing after the regular season");
 if (done.includes("title not decided")) fail("title stayed blank after championship odds were filled");
 if (done.indexOf("W15*") < 0) fail("championship series did not extend into the playoff week");
@@ -192,9 +196,9 @@ const hist = playoffs.buildPlayoffs({
     seasons: ["2025", "2024"],
     empty: false,
     note: "Winners-bracket playoff games from 2024–2025, matched by Sleeper user id. Names are the current teams.",
-    teams: [{ rid: 1, name: "Free Aaron" }, { rid: 2, name: "Cooked" }],
+    teams: [{ rid: 1, name: "MarshawnLynchPleaseSaveMe" }, { rid: 2, name: "Cooked" }],
     pairs: [{
-      uid_a: "a", uid_b: "b", rid_a: 1, rid_b: 2, name_a: "Free Aaron", name_b: "Cooked",
+      uid_a: "a", uid_b: "b", rid_a: 1, rid_b: 2, name_a: "MarshawnLynchPleaseSaveMe", name_b: "Cooked",
       wins_a: 1, wins_b: 1, ties: 0,
       games: [
         { season: "2024", week: 15, round: "Round 1", pts_a: 101.25, pts_b: 99 },
@@ -206,22 +210,72 @@ const hist = playoffs.buildPlayoffs({
     weeks: [15, 16, 17], used: "starters", baseline_weeks: [1, 14],
     note: "Playoff SOS is Weeks 15-17 opponent fantasy points allowed to that position, divided by the league average of the same number. Above 1.00 is easier. Each team number averages the current starters.",
     teams: [
-      { rid: 1, name: "Free Aaron", weeks: { "15": 1.12, "16": 0.91, "17": 1.04 }, overall: 1.02 },
+      { rid: 1, name: "MarshawnLynchPleaseSaveMe", weeks: { "15": 1.12, "16": 0.91, "17": 1.00 }, overall: 1.02 },
       { rid: 2, name: "Cooked", weeks: { "15": 0.88, "16": 0.95, "17": 1.2 }, overall: 1.01 },
     ],
   },
 });
 if (!hist.includes("Head-to-head playoff history") || !hist.includes("Playoff schedule outlook")) fail("playoff sections missing");
-if (!hist.includes("Seasons covered: 2024–2025")) fail("covered seasons missing");
-if (!hist.includes("1-1") || !hist.includes("2025 Week 17 Championship")) fail("playoff record or game missing");
+if (!hist.includes("from 2024–2025")) fail("covered seasons missing");
+if (!hist.includes("1-1") || !hist.includes("2025 Week 17") || !hist.includes("Championship")) fail("playoff record or game missing");
 if (!hist.includes("101.25") || !hist.includes("120.50")) fail("playoff scores missing");
-if (!hist.includes("1.12") || !hist.includes("Averaged over current starters")) fail("team playoff SOS missing");
+if (!hist.includes("<b>Cooked</b> beat MarshawnLynchPleaseSaveMe <span class=\"score\">120.50–110.00</span>")) fail("championship result did not name the winner first");
+if (!hist.includes("<b>MarshawnLynchPleaseSaveMe</b> beat Cooked <span class=\"score\">101.25–99.00</span>")) fail("round 1 result did not name the winner first");
+if (hist.includes("MarshawnLyn…") || hist.includes("CeeDees Sea")) fail("history grid truncated a team name");
+if (!hist.includes('title="MarshawnLynchPleaseSaveMe"') || !hist.includes(">MarshawnLynchPleaseSaveMe</span>")) fail("history grid hid the full team name");
+if (!hist.includes('class="h2h-phone"') || !hist.includes('<span class="rec">1-1</span> vs Cooked') || !hist.includes('<span class="rec">1-1</span> vs MarshawnLynchPleaseSaveMe')) fail("phone history did not list each team's opponents");
+const quietHist = playoffs.buildPlayoffs({
+  history: {
+    seasons: ["2025"], empty: false,
+    teams: [{ rid: 1, name: "Alpha" }, { rid: 2, name: "Beta" }, { rid: 3, name: "Quiet Team" }],
+    pairs: [{ rid_a: 1, rid_b: 2, name_a: "Alpha", name_b: "Beta", wins_a: 1, wins_b: 0, ties: 0,
+      games: [{ season: "2025", week: 16, round: "Round 2", pts_a: 110, pts_b: 90 }] }],
+  },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Alpha", weeks: { "15": 1.1 }, overall: 1.1 }] },
+});
+if (quietHist.indexOf('h2h-team-name">Alpha') > quietHist.indexOf("no playoff games against current teams")) fail("phone history did not put teams with meetings first");
+if (!quietHist.includes("1 team has no playoff games against current teams") || !quietHist.includes("Quiet Team")) fail("phone history did not summarize teams with no meetings");
+if (!hist.includes('data-k="Week 15"') || !hist.includes('data-k="Overall"')) fail("outlook week labels missing for the phone layout");
+if (!hist.includes("1.12") || !hist.includes("easier than average")) fail("team playoff outlook missing");
+if (!hist.includes('pill success">1.12') || !hist.includes('pill danger">0.91') || !hist.includes('pill warning">1.00')) fail("outlook colors do not follow the 1.00 line");
+if (hist.includes("Sleeper user id") || hist.includes("Playoff SOS") || hist.includes("Baseline weeks") || hist.includes("Seasons covered:")) fail("playoff captions still use internal wording");
 if (hist.includes("(you)") || hist.includes("kfelder") || hist.includes('class="you"')) fail("playoff view highlighted Kyle");
 const emptyHist = playoffs.buildPlayoffs({
   history: { seasons: [], empty: true, note: "This league has no previous season on Sleeper, so there is no playoff history yet.", teams: [], pairs: [] },
   outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
 });
-if (!emptyHist.includes("no previous season")) fail("empty history was not stated");
-if (emptyHist.includes("Nothing earlier is on Sleeper")) fail("empty history repeated itself");
+if (!emptyHist.includes("first season")) fail("empty history was not stated");
+if (emptyHist.includes("Nothing earlier is on Sleeper") || emptyHist.includes("no previous season on Sleeper")) fail("empty history repeated itself or used internal wording");
 if (emptyHist.includes("1-0") || emptyHist.includes("Championship")) fail("empty history invented a game");
+const pastHtml = playoffs.buildPlayoffs({
+  history: { seasons: [], empty: true, teams: [], pairs: [] },
+  past: { empty: true, seasons: [], managers: [], note: "This league is in its first season, so there is no past champion or seed history yet." },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
+});
+if (!pastHtml.includes("no past champion or seed history")) fail("first-season league invented a champion");
+const champHtml = playoffs.buildPlayoffs({
+  history: { seasons: ["2025"], empty: true, teams: [], pairs: [] },
+  past: {
+    empty: false,
+    note: "Champion, runner-up, and 3rd place from each earlier season.",
+    seasons: [{ season: "2025", champion: { name: "THE Independent Variable", seed: 1, current: true }, runner_up: { name: "Hoosier Daddy", seed: 6, current: true }, third: { name: "Super Omarion Bros", seed: 2, current: true },
+      games: [{ round: "Championship", week: 17, upset: true, winner: { name: "THE Independent Variable", seed: 1 }, loser: { name: "Hoosier Daddy", seed: 6 } }] }],
+    managers: [
+      { name: "THE Independent Variable", wins: 3, losses: 0, titles: 1, finals: 1 },
+      { name: "Quiet Team", wins: 0, losses: 0, titles: 0, finals: 0 },
+      { name: "Also Quiet", wins: 0, losses: 0, titles: 0, finals: 0 },
+    ],
+  },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
+});
+if (!champHtml.includes("Past champions and playoff finishes") || !champHtml.includes("Seed history")) fail("past champions or seed history missing");
+if (!champHtml.includes("THE Independent Variable") || !champHtml.includes("6 seed")) fail("2025 champion or 6-seed finalist missing");
+if (!champHtml.includes("3-0")) fail("manager playoff record missing");
+if (!champHtml.includes("3-0 · 1 title · 1 final")) fail("phone playoff record is not one compact line");
+if (!champHtml.includes("2 teams have no past playoff games") || !champHtml.includes("Quiet Team") || !champHtml.includes("Also Quiet")) fail("phone playoff record did not collapse teams with no games");
+if (!champHtml.includes('class="past-when">2025') || !champHtml.includes('class="k">Champion</span>')) fail("phone champions are not compact labeled rows");
+if (!champHtml.includes("2025 Week 17 · Championship")) fail("phone upset is missing the compact when line");
+if (!champHtml.includes("including the championship and placement games")) fail("upset caption still says winners bracket only");
+if (champHtml.includes("Winners-bracket games only")) fail("playoff record caption still says winners-bracket only");
+if (champHtml.includes("(you)") || champHtml.includes("kfelder")) fail("past champions highlighted Kyle");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch, playoffs");

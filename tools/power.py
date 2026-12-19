@@ -153,7 +153,7 @@ def phi(x):
     return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 
 
-def history(season, last, reg_end, nplay, slots, fpts, rids, M, pairs, sched, LT, P, sd, sims, prior, nbye=2, bracket=None, pstart=None, end=None):
+def history(season, last, reg_end, nplay, slots, fpts, rids, M, pairs, sched, LT, P, sd, sims, prior, nbye=2, bracket=None, pstart=None, end=None, consol=None, mode="consolation"):
     """Playoff / bye odds as they looked after each completed week t = 0 (preseason) .. last, using only what was known then:
     records and points for through week t, each team's roster going into week t+1 (Sleeper matchup data), player points per
     game through week t (blended with projection by games played), team-strength uncertainty tau_k(t), and Sleeper's week t+1 projection as each
@@ -175,7 +175,7 @@ def history(season, last, reg_end, nplay, slots, fpts, rids, M, pairs, sched, LT
     def play_of(mu_po, inj_po, k_po):
         if not bracket:
             return None
-        return dict(BR=bracket, pstart=pstart, mu=mu_po, inj=inj_po, k=k_po)
+        return dict(BR=bracket, pstart=pstart, mu=mu_po, inj=inj_po, k=k_po, CB=consol, mode=mode)
 
     # known == last during the season. At reg_end it is one week earlier, so this
     # loop never reads the playoff week.
@@ -313,9 +313,12 @@ def sim_odds(mu, rec, rids, pairs, nplay, sd, tk, sims, seed, inj=None, k=1.0, n
     """
     rng, irng = random.Random(seed), random.Random(seed + 77)   # separate stream for injury paths: same scoring draws as without
     prng, pirng = random.Random(seed + 91), random.Random(seed + 92)   # championship games stay off the playoff/bye streams
+    crng = random.Random(seed + 93)   # consolation games stay off the championship stream
     weeks = sorted(mu)
     po, bye = {r: 0 for r in rids}, {r: 0 for r in rids}
     title = {r: 0 for r in rids}
+    reach = {r: 0 for r in rids}
+    last = {r: 0 for r in rids}
     PR = {w: pairs(w) for w in weeks}
     play_inj = (play or {}).get("inj")
     for _ in range(sims):
@@ -337,13 +340,26 @@ def sim_odds(mu, rec, rids, pairs, nplay, sd, tk, sims, seed, inj=None, k=1.0, n
             if i < nbye: bye[r] += 1
         if play:
             seeds = order[:nplay]
-            champ = play_seed_bracket(play["BR"], seeds, play["pstart"],
+            champ, finalists = play_seed_bracket_full(play["BR"], seeds, play["pstart"],
                                       lambda a, b, w, _m: sim_score_game(prng, play["mu"], w, a, b, off, ip_po, play.get("k", k), sd))
             if champ is not None:
                 title[champ] += 1
+            if finalists:
+                reach[finalists[0]] += 1
+                reach[finalists[1]] += 1
+            if play.get("CB"):
+                consol = order[nplay:]
+                won, lost = play_consolation(play["CB"], consol, play["pstart"],
+                                             lambda a, b, w, _m: sim_score_game(crng, play["mu"], w, a, b, off, ip_po, play.get("k", k), sd))
+                last_r = last_place_team(play["CB"], won, lost, consol, nplay, len(rids), play.get("mode") or "consolation")
+                if last_r is not None:
+                    last[last_r] += 1
     out = dict(po={r: round(po[r] / sims * 100, 1) for r in rids}, bye={r: round(bye[r] / sims * 100, 1) for r in rids})
     if play:
         out["title"] = {r: round(title[r] / sims * 100, 1) for r in rids}
+        out["reach"] = {r: round(reach[r] / sims * 100, 1) for r in rids}
+        if play.get("CB"):
+            out["last"] = {r: round(last[r] / sims * 100, 1) for r in rids}
     return out
 
 
@@ -358,14 +374,148 @@ def sim_score_game(rng, mu, week, a, b, off, inj, k, sd):
 
 def play_seed_bracket(BR, seeds, pstart, game):
     """Play Sleeper's seed chart. game(a, b, week, match) returns the winner. Returns the champion."""
-    won, champ = {}, None
+    champ, _finalists = play_seed_bracket_full(BR, seeds, pstart, game)
+    return champ
+
+
+def play_seed_bracket_full(BR, seeds, pstart, game):
+    """Same winners-bracket walk as play_seed_bracket, also returning the two finalists."""
+    won, champ, finalists = {}, None, None
     for x in BR:
         a = seeds[x["a"][1] - 1] if x["a"][0] == "s" else won[x["a"][1]]
         b = seeds[x["b"][1] - 1] if x["b"][0] == "s" else won[x["b"][1]]
         won[x["m"]] = game(a, b, pstart + x["r"] - 1, x)
         if x.get("final"):
             champ = won[x["m"]]
-    return champ
+            finalists = (a, b)
+    return champ, finalists
+
+
+def bracket_side(x, n):
+    """One side of a Sleeper bracket game: a roster id, or the winner or loser of an earlier match."""
+    f = x.get("t%d_from" % n) or {}
+    if "w" in f:
+        return ("w", f["w"])
+    if "l" in f:
+        return ("l", f["l"])
+    if x.get("t%d" % n) not in (None, ""):
+        try:
+            return ("t", int(x["t%d" % n]))
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def consolation_mode(raw):
+    """How the losers bracket advances. Winners advancing is a consolation bracket.
+    Losers advancing is a toilet bowl, where the lower score moves toward last place."""
+    fin = [x for x in raw or [] if x.get("p") == 1]
+    if not fin:
+        return "consolation"
+    kinds = set()
+    for n in (1, 2):
+        side = bracket_side(fin[0], n)
+        if side and side[0] in ("w", "l"):
+            kinds.add(side[0])
+    return "toilet" if kinds == {"l"} else "consolation"
+
+
+def consolation_chart(raw, order, nplay):
+    """Losers bracket as consolation-seed matches. Consolation seed 1 is the best team outside the playoffs."""
+    seeds = list(order[nplay:])
+    seed = {r: i + 1 for i, r in enumerate(seeds)}
+    out = []
+    for x in sorted(raw or [], key=lambda g: (g.get("r") or 0, g.get("m") or 0)):
+        sides = []
+        for n in (1, 2):
+            side = bracket_side(x, n)
+            if not side:
+                return None
+            if side[0] == "t":
+                if side[1] not in seed:
+                    return None
+                sides.append(("s", seed[side[1]]))
+            else:
+                sides.append(side)
+        out.append(dict(m=x["m"], r=x.get("r") or 1, a=sides[0], b=sides[1], p=x.get("p")))
+    return out or None
+
+
+def play_consolation(chart, seeds, pstart, game):
+    """Play the losers bracket. game returns the higher score. Returns score winners and losers by match."""
+    won, lost = {}, {}
+    for x in chart:
+        a = seeds[x["a"][1] - 1] if x["a"][0] == "s" else (won if x["a"][0] == "w" else lost)[x["a"][1]]
+        b = seeds[x["b"][1] - 1] if x["b"][0] == "s" else (won if x["b"][0] == "w" else lost)[x["b"][1]]
+        winner = game(a, b, pstart + x["r"] - 1, x)
+        won[x["m"]] = winner
+        lost[x["m"]] = b if winner == a else a
+    return won, lost
+
+
+def consolation_places(chart, won, lost, seeds, nplay, nteams, mode="consolation"):
+    """Place the non-playoff teams. Last place is the worst of these places.
+
+    Consolation: placement games award the best remaining places, and a team with
+    no placement game takes the next open place, worst leftover last.
+    Toilet bowl: the lower score advances toward the bottom, and the loser of the
+    toilet final finishes last.
+    """
+    places = {}
+    if mode == "toilet":
+        fin = [x for x in chart if x.get("p") == 1]
+        if fin:
+            game = fin[0]
+            places[lost[game["m"]]] = nteams
+            places[won[game["m"]]] = nteams - 1
+        leftover = [r for r in seeds if r not in places]
+        place = nplay + 1
+        for r in leftover:
+            places[r] = place
+            place += 1
+        return places
+    place = nplay + 1
+    for x in sorted([g for g in chart if g.get("p")], key=lambda g: g.get("p") or 99):
+        places[won[x["m"]]] = place
+        places[lost[x["m"]]] = place + 1
+        place += 2
+    leftover = [r for r in seeds if r not in places]
+    leftover.sort(key=lambda r: -seeds.index(r))
+    for r in leftover:
+        places[r] = place
+        place += 1
+    return places
+
+
+def last_place_team(chart, won, lost, seeds, nplay, nteams, mode="consolation"):
+    places = consolation_places(chart, won, lost, seeds, nplay, nteams, mode)
+    for r, place in places.items():
+        if place == nteams:
+            return r
+    return None
+
+
+def last_place_rule(nteams, nplay, mode):
+    last = nteams
+    if mode == "toilet":
+        return ("Last place is %dth. Teams that miss the playoffs enter Sleeper's toilet bowl. "
+                "The lower score advances toward the bottom, and the team with fewer points in the toilet-bowl final finishes last. "
+                "Playoff teams finish 1st through %dth from the winners bracket and its placement games, so they cannot finish last."
+                % (last, nplay))
+    if nteams == 14 and nplay == 7:
+        how = ("The consolation bracket has seven teams. Placement games decide 8th through 13th. "
+               "One consolation team has no placement game: the loser of the round-2 game between two first-round losers. That team finishes 14th.")
+    elif nteams == 12 and nplay == 6:
+        how = ("Placement games decide 7th through 12th. "
+               "The loser of the consolation game for 11th and 12th finishes 12th.")
+    else:
+        how = ("Placement games decide the order below the playoff teams. "
+               "A consolation team with no placement game takes the next open place, and the worst consolation finish is last.")
+    return ("Last place is %dth. Teams that miss the playoffs enter Sleeper's consolation bracket, where the higher score advances. "
+            "%s "
+            "Playoff teams finish 1st through %dth from the winners bracket and its placement games, so they cannot finish last. "
+            "Regular-season standing alone does not decide last place."
+            % (last, how, nplay))
 
 
 def title_path(raw):
@@ -547,9 +697,16 @@ def title_odds_known(BR, raw, seeds, mu, pstart, sims, seed, inj, k, sd, tk, liv
     current playoff week's outlook (locked points and remaining projection). A team
     that cannot win is left at 0 by the simulation itself: it never reaches the final.
     """
+    rates = bracket_rates_known(BR, raw, seeds, mu, pstart, sims, seed, inj, k, sd, tk, live=live, decided=decided)
+    return rates["title"]
+
+
+def bracket_rates_known(BR, raw, seeds, mu, pstart, sims, seed, inj, k, sd, tk, live=None, decided=None):
+    """Championship and reach-the-final percents from the same winners-bracket draws."""
     rng, irng = random.Random(seed), random.Random(seed + 77)
     field = list(seeds)
     title = {r: 0 for r in field}
+    reach = {r: 0 for r in field}
     decided = dict(decided or {})
     path = title_path(raw)
     round1 = [x for x in path if x.get("r") == 1]
@@ -571,7 +728,7 @@ def title_odds_known(BR, raw, seeds, mu, pstart, sims, seed, inj, k, sd, tk, liv
                 return a if xa >= xb else b
             return sim_score_game(rng, mu, week, a, b, off, ip, k, sd)
 
-        champ = None
+        champ, finalists = None, None
         if use_raw:
             won, ok = {}, True
             for x in path:
@@ -585,14 +742,21 @@ def title_odds_known(BR, raw, seeds, mu, pstart, sims, seed, inj, k, sd, tk, liv
                     won[x["m"]] = game(sides[0], sides[1], pstart + x["r"] - 1, x)
                 if x.get("p") == 1:
                     champ = won[x["m"]]
+                    finalists = match_sides(x, won)
             if not ok:
-                champ = None
+                champ, finalists = None, None
         if champ is None:
-            champ = play_seed_bracket(BR, field, pstart, game)
+            champ, finalists = play_seed_bracket_full(BR, field, pstart, game)
         if champ is not None:
             title[champ] = title.get(champ, 0) + 1
+        if finalists:
+            reach[finalists[0]] = reach.get(finalists[0], 0) + 1
+            reach[finalists[1]] = reach.get(finalists[1], 0) + 1
     n = float(sims) or 1.0
-    return {r: round(title.get(r, 0) / n * 100, 1) for r in field}
+    return dict(
+        title={r: round(title.get(r, 0) / n * 100, 1) for r in field},
+        reach={r: round(reach.get(r, 0) / n * 100, 1) for r in field},
+    )
 
 
 def decided_bracket_games(raw, matchups_by_week, pstart, sched, season, P, through_week, current_week=None):
@@ -627,6 +791,122 @@ def decided_bracket_games(raw, matchups_by_week, pstart, sched, season, P, throu
         if winner is not None:
             decided[x["m"]] = winner
     return decided
+
+
+def consolation_sides(x, won, lost):
+    """Current occupants of a losers-bracket match, or None if a side is not known yet."""
+    sides = []
+    for n in (1, 2):
+        side = bracket_side(x, n)
+        if not side:
+            return None
+        if side[0] == "w":
+            if side[1] not in won:
+                return None
+            sides.append(won[side[1]])
+        elif side[0] == "l":
+            if side[1] not in lost:
+                return None
+            sides.append(lost[side[1]])
+        else:
+            sides.append(side[1])
+    return sides[0], sides[1]
+
+
+def decided_consolation_games(raw, matchups_by_week, pstart, sched, season, P, through_week, current_week=None):
+    """Losers-bracket winners already known through `through_week`."""
+    decided = {}
+    lost = {}
+    team_of = S.team_lookup([], P)
+    scores_cache = {}
+    games = sorted(raw or [], key=lambda g: (g.get("r") or 0, g.get("m") or 0))
+    for x in games:
+        week = pstart + int(x.get("r") or 1) - 1
+        rows = matchups_by_week.get(week) or []
+        pts = {m["roster_id"]: float(m.get("points") or 0.0) for m in rows} if rows else None
+        sides = consolation_sides(x, decided, lost)
+        winner = None
+        if week <= through_week:
+            winner = known_winner(x, pts)
+            if winner is None and pts and sides:
+                winner = known_winner({"t1": sides[0], "t2": sides[1]}, pts)
+        elif current_week is not None and week == current_week and rows and pts and sides:
+            if week not in scores_cache:
+                scores_cache[week] = S.sleeper_scores(season, week)
+            finished = {frozenset(p) for p in S.finished_matchups(rows, team_of, week, sched, scores_cache[week])}
+            if frozenset(sides) in finished:
+                winner = known_winner({"t1": sides[0], "t2": sides[1]}, pts)
+            elif x.get("w") not in (None, ""):
+                winner = known_winner(x, pts)
+        if winner is not None and sides:
+            decided[x["m"]] = winner
+            lost[x["m"]] = sides[0] if winner == sides[1] else sides[1]
+    return decided
+
+
+def last_odds_known(chart, raw, consol, mu, pstart, sims, seed, inj, k, sd, tk, nplay, nteams, mode="consolation", live=None, decided=None):
+    """Chance each consolation team finishes last. Playoff teams are left out and stay 0."""
+    rng, irng = random.Random(seed), random.Random(seed + 77)
+    field = list(consol)
+    last = {r: 0 for r in field}
+    decided = dict(decided or {})
+    lost_known = {}
+    for mid, winner in decided.items():
+        game = next((x for x in raw or [] if x.get("m") == mid), None)
+        sides = consolation_sides(game, decided, lost_known) if game else None
+        if sides:
+            lost_known[mid] = sides[0] if winner == sides[1] else sides[1]
+    for _ in range(sims):
+        off = {r: rng.gauss(0, tk) if tk else 0.0 for r in field}
+        ip = {r: inj[r][irng.randrange(len(inj[r]))] for r in field} if inj else None
+
+        def game(a, b, week, match):
+            mid = match["m"] if isinstance(match, dict) else match
+            if mid in decided:
+                return decided[mid]
+            if live and week == live["week"]:
+                fa, fb = live["frac"].get(a, 1.0), live["frac"].get(b, 1.0)
+                xa = live["locked"].get(a, 0.0) + rng.gauss(live["rem"].get(a, mu.get(week, {}).get(a, 0.0)) + fa * off.get(a, 0.0),
+                                                           sd * math.sqrt(max(fa, 0.0)))
+                xb = live["locked"].get(b, 0.0) + rng.gauss(live["rem"].get(b, mu.get(week, {}).get(b, 0.0)) + fb * off.get(b, 0.0),
+                                                           sd * math.sqrt(max(fb, 0.0)))
+                return a if xa >= xb else b
+            return sim_score_game(rng, mu, week, a, b, off, ip, k, sd)
+
+        won, lost = {}, {}
+        ok = True
+        for x in chart:
+            if x["m"] in decided:
+                winner = decided[x["m"]]
+                sides = consolation_sides(x, won, lost)
+                if not sides:
+                    # decided game whose earlier sides are already known from decided/lost_known
+                    sides = consolation_sides(x, decided, lost_known)
+                if not sides:
+                    ok = False
+                    break
+                won[x["m"]] = winner
+                lost[x["m"]] = sides[0] if winner == sides[1] else sides[1]
+            else:
+                sides = consolation_sides(x, won, lost)
+                if not sides:
+                    ok = False
+                    break
+                winner = game(sides[0], sides[1], pstart + x["r"] - 1, x)
+                won[x["m"]] = winner
+                lost[x["m"]] = sides[1] if winner == sides[0] else sides[0]
+        if not ok:
+            won, lost = play_consolation(chart, field, pstart, game)
+        last_r = last_place_team(chart, won, lost, field, nplay, nteams, mode)
+        if last_r is not None:
+            last[last_r] = last.get(last_r, 0) + 1
+    n = float(sims) or 1.0
+    return {r: round(last.get(r, 0) / n * 100, 1) for r in field}
+
+
+def fill_last(rids, field_odds):
+    """Last-place percent for every team. Playoff teams are 0."""
+    return {r: float(field_odds.get(r, 0.0)) for r in rids}
 
 
 def fill_title(rids, field_odds, alive):
@@ -1368,6 +1648,9 @@ def finish_regular_season(lg, league_id, key, out, L, season, played, cur, pstar
     BR, nbye = bracket(league_id, order, nplay)
     end = pstart + max(x["r"] for x in BR) - 1
     raw = get("/v1/league/%s/winners_bracket" % league_id) or []
+    raw_consol = get("/v1/league/%s/losers_bracket" % league_id) or []
+    consol_mode = consolation_mode(raw_consol)
+    CB = consolation_chart(raw_consol, order, nplay)
     champ = bracket_champion(raw)
     clin = playoff_clinch(rec, rids, [], nplay, nbye, 0)
     rows = final_power_rows(team, rec, ppg, sd, clin, champ, bracket_finalists(raw), nplay, reg_end)
@@ -1398,7 +1681,7 @@ def finish_regular_season(lg, league_id, key, out, L, season, played, cur, pstar
     hist_through = history_last(played, reg_end)
     if not os.environ.get("FH_POWER_NO_HISTORY") and hist_through >= 0:
         hist = history(season, hist_through, reg_end, nplay, slots, fpts, rids, M, pairs, sched, LT, P, sd, sims, (inj_dev, pre_dev, PT0, vw0), nbye,
-                       bracket=BR, pstart=pstart, end=end)
+                       bracket=BR, pstart=pstart, end=end, consol=CB, mode=consol_mode)
     by_r = {x["rid"]: x for x in rows}
     lg_ppg = sum(ppg.values()) / len(rids)
     matchups_of = lambda w: get("/v1/league/%s/matchups/%s" % (league_id, w))
@@ -1407,46 +1690,98 @@ def finish_regular_season(lg, league_id, key, out, L, season, played, cur, pstar
     live_week = None if done_play >= end or champ is not None else done_play + 1
     TK = tau_k(played, sd) if sd > 0 else (TAU0 if TAU0 > 0 else 0.0)
 
-    def point_title(through_reg, through_play, live_w, seed):
-        """Championship percent using results through the given weeks."""
+    consol_seeds = order[nplay:]
+
+    def point_rates(through_reg, through_play, live_w, seed):
+        """Championship, reach-the-final, and last-place percents using results through the given weeks."""
+        look = None
         if champ is not None and through_play >= end:
-            return {r: 100.0 if r == champ else 0.0 for r in rids}
-        decided = decided_bracket_games(raw, play_M, pstart, sched, season, P, through_play, current_week=live_w)
-        lost = set()
-        for mid, winner in decided.items():
-            game = next((x for x in title_path(raw) if x["m"] == mid), None)
-            sides = match_sides(game, decided) if game else None
-            if sides:
-                lost.add(sides[0] if winner == sides[1] else sides[1])
-        alive = {r for r in field if r not in lost}
-        if champ is not None:
-            return {r: 100.0 if r == champ else 0.0 for r in rids}
-        look = postseason_outlook(season, key, through_reg if through_play < pstart else max(through_reg, through_play),
-                                  live_w or (through_play + 1), pstart, end, slots, fpts, team, rids, P, sched, LT, sd, lg_ppg, live_w)
-        field_odds = title_odds_known(BR, raw, seeds, look["mu"], pstart, sims, seed, look["inj"], look["k"], look["sd"], TK,
-                                      live=look["live"], decided=decided)
-        return fill_title(rids, field_odds, alive)
+            title = {r: 100.0 if r == champ else 0.0 for r in rids}
+            finalists = bracket_finalists(raw)
+            reach = {r: 100.0 if finalists and r in finalists else 0.0 for r in rids}
+        else:
+            decided = decided_bracket_games(raw, play_M, pstart, sched, season, P, through_play, current_week=live_w)
+            lost = set()
+            for mid, winner in decided.items():
+                game = next((x for x in title_path(raw) if x["m"] == mid), None)
+                sides = match_sides(game, decided) if game else None
+                if sides:
+                    lost.add(sides[0] if winner == sides[1] else sides[1])
+            alive = {r for r in field if r not in lost}
+            if champ is not None:
+                title = {r: 100.0 if r == champ else 0.0 for r in rids}
+                finalists = bracket_finalists(raw)
+                reach = {r: 100.0 if finalists and r in finalists else 0.0 for r in rids}
+            else:
+                look = postseason_outlook(season, key, through_reg if through_play < pstart else max(through_reg, through_play),
+                                          live_w or (through_play + 1), pstart, end, slots, fpts, team, rids, P, sched, LT, sd, lg_ppg, live_w)
+                rates = bracket_rates_known(BR, raw, seeds, look["mu"], pstart, sims, seed, look["inj"], look["k"], look["sd"], TK,
+                                            live=look["live"], decided=decided)
+                title = fill_title(rids, rates["title"], alive)
+                reach = fill_title(rids, rates["reach"], set(rids))
+                # A team already out of the winners bracket cannot still reach the final,
+                # unless it is already one of the two finalists.
+                final_game = next((x for x in raw if x.get("p") == 1), None)
+                final_sides = match_sides(final_game, decided) if final_game else None
+                for r in rids:
+                    if r not in field:
+                        reach[r] = 0.0
+                    elif r in lost and not (final_sides and r in final_sides):
+                        reach[r] = 0.0
+                    elif final_sides and r in final_sides:
+                        reach[r] = 100.0
+        last = {r: 0.0 for r in rids}
+        if CB and consol_seeds:
+            decided_c = decided_consolation_games(raw_consol, play_M, pstart, sched, season, P, through_play, current_week=live_w)
+            won_c, lost_c, ready = {}, {}, True
+            for x in sorted(raw_consol, key=lambda g: (g.get("r") or 0, g.get("m") or 0)):
+                if x["m"] not in decided_c:
+                    ready = False
+                    break
+                sides = consolation_sides(x, won_c, lost_c)
+                if not sides:
+                    ready = False
+                    break
+                won_c[x["m"]] = decided_c[x["m"]]
+                lost_c[x["m"]] = sides[0] if decided_c[x["m"]] == sides[1] else sides[1]
+            if ready and len(decided_c) == len(raw_consol):
+                last_r = last_place_team(CB, won_c, lost_c, consol_seeds, nplay, len(rids), consol_mode)
+                if last_r is not None:
+                    last[last_r] = 100.0
+            else:
+                if look is None:
+                    look = postseason_outlook(season, key, through_reg if through_play < pstart else max(through_reg, through_play),
+                                              live_w or (through_play + 1), pstart, end, slots, fpts, team, rids, P, sched, LT, sd, lg_ppg, live_w)
+                field_last = last_odds_known(CB, raw_consol, consol_seeds, look["mu"], pstart, sims, seed + 17, look["inj"], look["k"], look["sd"], TK,
+                                             nplay, len(rids), consol_mode, live=look["live"], decided=decided_c)
+                last = fill_last(rids, field_last)
+        return title, reach, last
 
     # After the last regular-season week the field is known. Title odds use the
     # playoff projections, not any score from the playoff week that followed.
-    title_after_reg = ({r: 100.0 if r == champ else 0.0 for r in rids} if champ is not None
-                       else point_title(played, pstart - 1, None, 1500))
+    if champ is not None:
+        title_after_reg = {r: 100.0 if r == champ else 0.0 for r in rids}
+        finalists = bracket_finalists(raw)
+        reach_after_reg = {r: 100.0 if finalists and r in finalists else 0.0 for r in rids}
+        _, _, last_after_reg = point_rates(played, pstart - 1, None, 1500)
+    else:
+        title_after_reg, reach_after_reg, last_after_reg = point_rates(played, pstart - 1, None, 1500)
     hist.append(dict(week=played, live=False, final=True,
                      po={r: by_r[r]["playoff"] for r in rids}, bye={r: by_r[r]["bye"] for r in rids},
-                     title=title_after_reg))
-    latest_title = title_after_reg
+                     title=title_after_reg, reach=reach_after_reg, last=last_after_reg))
+    latest_title, latest_reach, latest_last = title_after_reg, reach_after_reg, last_after_reg
     latest_live = None
     for w in range(pstart, done_play + 1):
-        latest_title = point_title(played, w, None, 1600 + w)
+        latest_title, latest_reach, latest_last = point_rates(played, w, None, 1600 + w)
         hist.append(dict(week=w, live=False,
                          po={r: by_r[r]["playoff"] for r in rids}, bye={r: by_r[r]["bye"] for r in rids},
-                         title=latest_title))
+                         title=latest_title, reach=latest_reach, last=latest_last))
     if live_week and live_week <= end and champ is None:
-        latest_title = point_title(played, live_week - 1, live_week, 1700 + live_week)
+        latest_title, latest_reach, latest_last = point_rates(played, live_week - 1, live_week, 1700 + live_week)
         latest_live = live_week
         hist.append(dict(week=live_week, live=True,
                          po={r: by_r[r]["playoff"] for r in rids}, bye={r: by_r[r]["bye"] for r in rids},
-                         title=latest_title))
+                         title=latest_title, reach=latest_reach, last=latest_last))
     lost_now = bracket_losers(raw)
     alive_now = title_alive(rids, field, raw)
     if live_week:
@@ -1461,6 +1796,8 @@ def finish_regular_season(lg, league_id, key, out, L, season, played, cur, pstar
             alive_now = {champ}
     for x in rows:
         x["title"] = latest_title[x["rid"]]
+        x["reach"] = latest_reach[x["rid"]]
+        x["last"] = latest_last[x["rid"]]
         x["title_elim"] = x["rid"] not in alive_now
     if latest_live:
         look_now = postseason_outlook(season, key, max(played, done_play), latest_live, pstart, end, slots, fpts, team, rids, P, sched, LT, sd, lg_ppg, latest_live)
@@ -1474,6 +1811,7 @@ def finish_regular_season(lg, league_id, key, out, L, season, played, cur, pstar
     TK = tau_k(played, sd) if sd > 0 else (TAU0 if TAU0 > 0 else 0.0)
     data = dict(key=key, title=lg["name"], league=L["name"], nteams=len(rids), nbye=nbye, scoring=LG.adp_key(Sc).replace("adp_", ""),
                 final=True,
+                last_place=len(rids), last_rule=last_place_rule(len(rids), nplay, consol_mode), consol_mode=consol_mode,
                 bracket=[dict(r=x["r"], m=x["m"], a=sdesc(x["a"]), b=sdesc(x["b"]), final=x["final"]) for x in BR],
                 cal=dict(source=CAL["source"], n=CAL["n"], seasons=CAL["seasons"], beta_c=BETA_C, pre_slope=PRE_SLOPE, sig_draft=SIG_DRAFT, v_inj=V_INJ),
                 keepers_n=sum(len(v) for v in keep.values()),
@@ -1575,7 +1913,11 @@ def main(lg, sims=10000):
         for a, b in S.finished_matchups(M[cur], team_of, cur, sched, cur_scores):
             fold_result(rec, a, b, pts)
             finished.append((a, b))
-    BR, nbye = bracket(LEAGUE, sorted(rids, key=lambda r: (-(rec[r]["w"] + .5 * rec[r]["t"]), -rec[r]["pf"])), nplay)
+    order_now = sorted(rids, key=lambda r: (-(rec[r]["w"] + .5 * rec[r]["t"]), -rec[r]["pf"]))
+    BR, nbye = bracket(LEAGUE, order_now, nplay)
+    raw_consol = get("/v1/league/%s/losers_bracket" % LEAGUE) or []
+    consol_mode = consolation_mode(raw_consol)
+    CB = consolation_chart(raw_consol, order_now, nplay)
     end = pstart + max(x["r"] for x in BR) - 1
 
     # ---------------- projections (current rosters, injuries applied)
@@ -1720,6 +2062,8 @@ def main(lg, sims=10000):
         seedc = {r: [0] * nplay for r in rids}
         finc = {r: [0] * len(rids) for r in rids}
         title, final, wins_sum = {r: 0 for r in rids}, {r: 0 for r in rids}, {r: 0.0 for r in rids}
+        lastc = {r: 0 for r in rids}
+        crng = random.Random(20261219)
         for _ in range(n):
             W = {r: rec[r]["w"] + 0.5 * rec[r]["t"] for r in rids}
             F = {r: rec[r]["pf"] for r in rids}
@@ -1756,9 +2100,20 @@ def main(lg, sims=10000):
                 if x["final"]:
                     final[a] += 1; final[b] += 1
                     title[won[x["m"]]] += 1
-        return seedc, finc, title, final, wins_sum
+            if CB:
+                consol = order[nplay:]
+
+                def cg(a, b, w, _m):
+                    x, y = crng.gauss(mu[w][a] + off[a] + k * ip[a][w], sd_e), crng.gauss(mu[w][b] + off[b] + k * ip[b][w], sd_e)
+                    return a if x >= y else b
+                # Consolation scores use their own stream so championship draws stay unchanged.
+                cwon, clost = play_consolation(CB, consol, pstart, cg)
+                last_r = last_place_team(CB, cwon, clost, consol, nplay, len(rids), consol_mode)
+                if last_r is not None:
+                    lastc[last_r] += 1
+        return seedc, finc, title, final, wins_sum, lastc
     stake_draws = []
-    seedc, finc, title, final, wins_sum = simulate(random.Random(20261031), lambda w: PR[w], sims, True, stake_draws)
+    seedc, finc, title, final, wins_sum, lastc = simulate(random.Random(20261031), lambda w: PR[w], sims, True, stake_draws)
 
     # same model on a neutral schedule (random opponents every remaining week) -> schedule effect
     nrng = random.Random(7)
@@ -1780,7 +2135,8 @@ def main(lg, sims=10000):
                          summary=paths[r]["summary"], detail=paths[r]["detail"],
                          sections=paths[r]["sections"], root_for=paths[r]["root_for"],
                          best_rank=clin[r]["best_rank"], worst_rank=clin[r]["worst_rank"],
-                         final=round(final[r] / sims * 100, 1),
+                         final=round(final[r] / sims * 100, 1), reach=round(final[r] / sims * 100, 1),
+                         last=round(lastc[r] / sims * 100, 1),
                          po_neutral=round(sum(nseed[r]) / sims * 100, 1), first_neutral=round(nseed[r][0] / sims * 100, 1), title=round(title[r] / sims * 100, 1),
                          seeds=[round(c / sims * 100, 1) for c in seedc[r]], finish=[round(c / sims * 100, 1) for c in finc[r]],
                          avgfin=round(sum((i + 1) * c for i, c in enumerate(finc[r])) / sims, 2),
@@ -1817,10 +2173,11 @@ def main(lg, sims=10000):
         x["draft_dev"], x["keeper_dev"], x["draft_inj_dev"] = round(post_dev[x["rid"]], 1), round(pre_dev[x["rid"]], 1), round(inj_dev[x["rid"]], 1)
         x["inj_cost"], x["inj_sd"] = round(inj_cost[x["rid"]], 1), round(inj_sd[x["rid"]], 1)
     hist = [] if os.environ.get("FH_POWER_NO_HISTORY") else history(season, last, reg_end, nplay, slots, fpts, rids, M, pairs, sched, LT, P, sd, sims, (inj_dev, pre_dev, PT0, vw0), nbye,
-                                                                   bracket=BR, pstart=pstart, end=end)
+                                                                   bracket=BR, pstart=pstart, end=end, consol=CB, mode=consol_mode)
     by_r = {x["rid"]: x for x in rows}
     live_row = dict(week=cur, live=True, po={r: by_r[r]["playoff"] for r in rids}, bye={r: by_r[r]["bye"] for r in rids},
-                    title={r: by_r[r]["title"] for r in rids})
+                    title={r: by_r[r]["title"] for r in rids}, reach={r: by_r[r]["reach"] for r in rids},
+                    last={r: by_r[r]["last"] for r in rids})
     if cur <= reg_end:
         live_row["st"] = {r: by_r[r]["strength"] for r in rids}
     hist.append(live_row)
@@ -1835,6 +2192,7 @@ def main(lg, sims=10000):
     def sdesc(x):
         return "seed %d" % x[1] if x[0] == "s" else "W%d" % x[1]
     data = dict(key=KEY, title=lg["name"], league=L["name"], nteams=len(rids), nbye=nbye, scoring=LG.adp_key(Sc).replace("adp_", ""),
+                last_place=len(rids), last_rule=last_place_rule(len(rids), nplay, consol_mode), consol_mode=consol_mode,
                 bracket=[dict(r=x["r"], m=x["m"], a=sdesc(x["a"]), b=sdesc(x["b"]), final=x["final"]) for x in BR],
                 cal=dict(source=CAL["source"], n=CAL["n"], seasons=CAL["seasons"], beta_c=BETA_C, pre_slope=PRE_SLOPE, sig_draft=SIG_DRAFT, v_inj=V_INJ),
                 keepers_n=sum(len(v) for v in keep.values()),

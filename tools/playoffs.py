@@ -185,13 +185,139 @@ def pair_history(teams, games):
     return rows
 
 
+def season_standings(league):
+    """Regular-season order, best first. Seeds come from wins, then points for."""
+    lid = league["league_id"]
+    pstart = int((league.get("settings") or {}).get("playoff_week_start") or 15)
+    rosters = get("/v1/league/%s/rosters" % lid) or []
+    rec = {r["roster_id"]: [0.0, 0.0] for r in rosters}
+    for week in range(1, pstart):
+        rows = get("/v1/league/%s/matchups/%s" % (lid, week)) or []
+        by = {}
+        for m in rows:
+            if m.get("matchup_id") is None:
+                continue
+            by.setdefault(m["matchup_id"], []).append(m)
+        for pair in by.values():
+            if len(pair) != 2:
+                continue
+            a, b = pair
+            pa = float(a.get("custom_points") if a.get("custom_points") is not None else (a.get("points") or 0))
+            pb = float(b.get("custom_points") if b.get("custom_points") is not None else (b.get("points") or 0))
+            rec[a["roster_id"]][1] += pa
+            rec[b["roster_id"]][1] += pb
+            if pa > pb:
+                rec[a["roster_id"]][0] += 1
+            elif pb > pa:
+                rec[b["roster_id"]][0] += 1
+            else:
+                rec[a["roster_id"]][0] += 0.5
+                rec[b["roster_id"]][0] += 0.5
+    order = sorted(rec, key=lambda r: (-rec[r][0], -rec[r][1], r))
+    return {r: i + 1 for i, r in enumerate(order)}
+
+
+def manager_label(uid, season_name, current_by_uid):
+    """Current team name when that manager is still in the league."""
+    cur = current_by_uid.get(uid)
+    if cur:
+        return cur["name"], True
+    return season_name or "Former manager", False
+
+
+def season_finish(league, current_by_uid):
+    """Champion, runner-up, 3rd place, seeds, and winners-bracket results for one season."""
+    lid = league["league_id"]
+    users = {u.get("user_id"): u for u in (get("/v1/league/%s/users" % lid) or []) if u.get("user_id")}
+    rosters = get("/v1/league/%s/rosters" % lid) or []
+    rid_uid = {r["roster_id"]: str(r.get("owner_id") or "") for r in rosters}
+    rid_name = {}
+    for r in rosters:
+        user = users.get(r.get("owner_id")) or {}
+        rid_name[r["roster_id"]] = team_name(user, r["roster_id"])
+    seeds = season_standings(league)
+    bracket = get("/v1/league/%s/winners_bracket" % lid) or []
+    pstart = int((league.get("settings") or {}).get("playoff_week_start") or 15)
+
+    def side(rid):
+        uid = rid_uid.get(rid) or ""
+        name, current = manager_label(uid, rid_name.get(rid), current_by_uid)
+        return dict(uid=uid, name=name, current=current, seed=seeds.get(rid), rid=rid)
+
+    def placed(place):
+        game = next((g for g in bracket if g.get("p") == place and g.get("w") and g.get("l")), None)
+        if not game:
+            return None, None
+        return side(game["w"]), side(game["l"])
+
+    champ, runner = placed(1)
+    third, _fourth = placed(3)
+    games = []
+    for g in bracket:
+        if not g.get("w") or not g.get("l"):
+            continue
+        winner, loser = side(g["w"]), side(g["l"])
+        upset = bool(winner.get("seed") and loser.get("seed") and winner["seed"] > loser["seed"])
+        games.append(dict(
+            round=round_label(g),
+            week=pstart + int(g.get("r") or 1) - 1,
+            winner=winner,
+            loser=loser,
+            upset=upset,
+        ))
+    return dict(
+        season=str(league.get("season") or ""),
+        champion=champ,
+        runner_up=runner,
+        third=third,
+        games=games,
+    )
+
+
+def manager_records(finishes, current_teams):
+    """Playoff record for each current manager, matched by Sleeper user id."""
+    rows = {t["uid"]: dict(uid=t["uid"], name=t["name"], wins=0, losses=0, titles=0, finals=0, seasons=0) for t in current_teams}
+    for season in finishes:
+        seen = set()
+        for g in season.get("games") or []:
+            for role, other in (("winner", "loser"), ("loser", "winner")):
+                uid = (g.get(role) or {}).get("uid")
+                if uid not in rows:
+                    continue
+                if role == "winner":
+                    rows[uid]["wins"] += 1
+                else:
+                    rows[uid]["losses"] += 1
+                seen.add(uid)
+        champ = (season.get("champion") or {}).get("uid")
+        runner = (season.get("runner_up") or {}).get("uid")
+        if champ in rows:
+            rows[champ]["titles"] += 1
+        if champ in rows:
+            rows[champ]["finals"] += 1
+        if runner in rows:
+            rows[runner]["finals"] += 1
+        for uid in seen:
+            rows[uid]["seasons"] += 1
+    out = list(rows.values())
+    out.sort(key=lambda x: (-x["titles"], -x["wins"], x["losses"], x["name"].lower()))
+    return out
+
+
+def past_note(finishes):
+    if not finishes:
+        return "This league is in its first season, so there is no past champion or seed history yet."
+    return "Champion, runner-up, and 3rd place from each earlier season. Names are the current team names when that manager is still in the league. Seeds are the regular-season order that year."
+
+
 def history_note(seasons, pairs):
     if not seasons:
-        return "This league has no previous season on Sleeper, so there is no playoff history yet."
+        return "This league is in its first season, so there is no playoff history yet."
     covered = seasons[0] if len(seasons) == 1 else "%s\u2013%s" % (seasons[-1], seasons[0])
     if not pairs:
-        return "No prior playoff meetings between current managers in %s." % covered
-    return "Winners-bracket playoff games from %s, matched by Sleeper user id. Names are the current teams." % covered
+        return "None of the current teams met in the %s playoffs." % covered
+    return ("Playoff games between current teams from %s, including the championship "
+            "and the 3rd-place and 5th-place games. Names are the current team names." % covered)
 
 
 def player_pos(pid, players):
@@ -297,11 +423,13 @@ def build_league(lg, shared):
     users = get("/v1/league/%s/users" % lg["id"])
     teams = current_teams(rosters, users)
     current_uids = {t["uid"] for t in teams}
-    seasons, games, skipped = [], [], []
+    current_by_uid = {t["uid"]: t for t in teams}
+    seasons, games, skipped, finishes = [], [], [], []
     for prev in previous_chain(L):
         season = str(prev.get("season") or "")
         try:
             got = season_playoff_games(prev, current_uids)
+            finishes.append(season_finish(prev, current_by_uid))
         except Exception as e:  # noqa: BLE001
             S.log("WARNING: playoff history for %s %s failed (%s)" % (lg["key"], season, e))
             skipped.append(season)
@@ -310,6 +438,7 @@ def build_league(lg, shared):
             seasons.append(season)
         games.extend(got)
     pairs = pair_history(teams, games)
+    finishes = [f for f in finishes if f.get("champion")]
     allowed, league_avg = league_allowed(L.get("scoring_settings") or {}, shared["players"],
                                          shared["schedule"], shared["week_stats"])
     outlook = [team_outlook(t, shared["players"], shared["schedule"], allowed, league_avg) for t in teams]
@@ -330,13 +459,19 @@ def build_league(lg, shared):
             empty=not pairs,
             note=history_note(seasons, pairs),
         ),
+        past=dict(
+            seasons=finishes,
+            managers=manager_records(finishes, teams),
+            empty=not finishes,
+            note=past_note(finishes),
+        ),
         outlook=dict(
             weeks=list(PLAYOFF_WEEKS),
             used=used,
             baseline_weeks=sorted(shared["week_stats"]),
-            note=("Playoff SOS is Weeks 15-17 opponent fantasy points allowed to that position, "
-                  "divided by the league average of the same number. Above 1.00 is easier. "
-                  "The baseline uses final weeks only."),
+            note=("Each number rates a team's current starters by the NFL opponents they face "
+                  "in Weeks 15-17. Above 1.00 is easier than average, 1.00 is average, and "
+                  "below 1.00 is harder. The comparison uses completed weeks only."),
             teams=outlook,
         ),
     )

@@ -55,6 +55,27 @@ table.grid td:nth-child(2){font-weight:400}
 table.grid td.nm{font-weight:600}
 table.grid td.own{background:var(--acc-soft)}
 td.games{white-space:normal;min-width:16rem;line-height:1.35;font-weight:400}
+.playoff-history .phone-only,.h2h-phone{display:none}
+table.h2h{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
+table.h2h th,table.h2h td{padding:6px 5px;text-align:center;font-variant-numeric:tabular-nums}
+table.h2h th.row,table.h2h td.nm{position:sticky;left:0;z-index:1;text-align:left;white-space:normal;overflow-wrap:normal;word-break:normal;min-width:8.5rem;max-width:12.5rem;line-height:1.25}
+table.h2h th.row{z-index:2;background:var(--acc)}
+table.h2h td.nm{background:#fff;font-weight:600}
+table.h2h th.col{height:auto;min-height:12.5rem;vertical-align:bottom;padding:10px 3px 8px;min-width:2.15rem;overflow:visible}
+table.h2h th.col span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:11px;line-height:1.2;letter-spacing:.01em;overflow:visible}
+table.h2h td{min-width:2.15rem}
+table.h2h td.own{background:var(--acc-soft)}
+table.h2h-games td:nth-child(2){font-weight:400}
+table.h2h-games td:first-child,table.h2h-games td:nth-child(2){white-space:nowrap}
+table.h2h-games td.result{white-space:normal;overflow-wrap:normal;word-break:normal;font-weight:400;line-height:1.35;min-width:12rem}
+table.h2h-games td.result b{font-weight:700}
+table.h2h-games .score{white-space:nowrap}
+table.outlook{table-layout:fixed;width:100%}
+table.outlook td:nth-child(2){font-weight:400}
+table.outlook td.nm{font-weight:600;white-space:normal;overflow-wrap:normal;word-break:normal}
+table.outlook th,table.outlook td{text-align:center}
+table.outlook th:first-child,table.outlook td.nm{text-align:left;width:34%}
+table.outlook th:not(:first-child),table.outlook td:not(.nm){width:16.5%}
 tr.you td{background:var(--acc-soft)}
 .spark{display:block;color:var(--acc-text)}
 .spark polyline{fill:none;stroke:currentColor;stroke-width:1.6}
@@ -63,7 +84,59 @@ tr.you td{background:var(--acc-soft)}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:8px 0 0}
 dt{color:var(--acc-text);font-weight:700}dd{margin:0}
 footer{max-width:1400px;margin:0 auto;padding:0 16px 32px;color:var(--mut);font-size:12px}
-@media(max-width:600px){h1{font-size:20px}dl{grid-template-columns:1fr;gap:0}dt{margin-top:8px}.wrap{padding:12px 10px 32px}section{padding:12px}.brand{font-size:16px}.site .in{padding:8px 10px}td.wx{min-width:7.2rem;max-width:9.5rem;font-size:11.5px}}
+@media(max-width:900px){
+.playoff-history .desk-only,.playoff-history .h2h-desk{display:none}
+.playoff-history .phone-only,.h2h-phone{display:block}
+.h2h-phone{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.h2h-team{padding:10px 12px;border-bottom:1px solid var(--line)}
+.h2h-team:last-child{border-bottom:0}
+.h2h-team-name{font-weight:700;line-height:1.3;overflow-wrap:normal;word-break:normal}
+.h2h-team ul{margin:6px 0 0;padding-left:0;list-style:none}
+.h2h-team li{margin:3px 0;line-height:1.35;overflow-wrap:normal;word-break:normal}
+.h2h-team .rec{display:inline-block;min-width:2.2rem;font-weight:700;font-variant-numeric:tabular-nums}
+.h2h-none{padding:10px 12px;color:var(--mut);font-size:13px}
+.h2h-none summary{cursor:pointer;font-weight:600;color:var(--ink)}
+.h2h-none p{margin:6px 0 0;line-height:1.4}
+}
+@media(max-width:600px){h1{font-size:20px}dl{grid-template-columns:1fr;gap:0}dt{margin-top:8px}.wrap{padding:12px 10px 32px}section{padding:12px}.brand{font-size:16px}.site .in{padding:8px 10px}td.wx{min-width:7.2rem;max-width:9.5rem;font-size:11.5px}
+table.outlook{font-size:12px}
+table.outlook thead{display:none}
+table.outlook,table.outlook tbody,table.outlook tr,table.outlook td{display:block;width:auto}
+table.outlook tr{padding:8px 10px;border-bottom:1px solid var(--line)}
+table.outlook tr:last-child{border-bottom:0}
+table.outlook td{border:0;padding:2px 0;text-align:left}
+table.outlook td.nm{width:auto;white-space:normal;overflow-wrap:normal;word-break:normal;font-size:13px;margin-bottom:4px}
+table.outlook td[data-k]{display:inline-block;width:25%;box-sizing:border-box;padding:2px 4px 2px 0;vertical-align:top}
+table.outlook td[data-k]:before{content:attr(data-k);display:block;color:var(--mut);font-size:11px;font-weight:600;margin-bottom:2px}
+table.outlook .pill{padding:1px 6px}
+h3.subh{font-size:15px;margin:14px 0 4px}
+table.h2h-games td.result{min-width:0}
+table.h2h-games th,table.h2h-games td{padding:6px 6px}
+table.h2h-games thead{display:none}
+table.h2h-games,table.h2h-games tbody,table.h2h-games tr,table.h2h-games td{display:block;width:auto}
+table.h2h-games tr{padding:8px 10px;border-bottom:1px solid var(--line)}
+table.h2h-games tr:last-child{border-bottom:0}
+table.h2h-games td{border:0;padding:1px 0;text-align:left}
+table.h2h-games td:first-child,table.h2h-games td:nth-child(2){display:inline;color:var(--mut);font-size:12px;font-weight:600}
+table.h2h-games td:nth-child(2):before{content:" · "}
+table.h2h-games td.result{margin-top:2px}}
+.playoff-past .seed,.playoff-seeds .seed{color:var(--mut);font-weight:600;font-size:12px}
+.playoff-past td,.playoff-seeds td,.playoff-past th,.playoff-seeds th{white-space:normal;overflow-wrap:normal;word-break:normal}
+.playoff-past td.nm,.playoff-seeds td{line-height:1.35}
+.playoff-past table.past-upset td:first-child,.playoff-past table.past-upset td:nth-child(2),.playoff-seeds table.past-upset td:first-child,.playoff-seeds table.past-upset td:nth-child(2){white-space:nowrap}
+.past-phone{display:none}
+.past-item{padding:8px 10px;border-bottom:1px solid var(--line)}
+.past-item:last-child{border-bottom:0}
+.past-when{color:var(--mut);font-size:12px;font-weight:600;white-space:nowrap}
+.past-name{font-weight:700;line-height:1.3;overflow-wrap:normal;word-break:normal}
+.past-line,.past-result{line-height:1.35;overflow-wrap:normal;word-break:normal}
+.past-line .k{color:var(--mut);font-weight:600}
+.playoff-past .past-phone,.playoff-seeds .past-phone{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.playoff-past .h2h-none,.playoff-seeds .h2h-none{border-top:1px solid var(--line)}
+@media(max-width:559px){
+.playoff-past .past-desk,.playoff-seeds .past-desk{display:none}
+.playoff-past .past-phone,.playoff-seeds .past-phone{display:block}
+}
 @media print{.ctl{display:none}.scroll{overflow:visible}.site{position:static}}
 
 /* refresh button */
@@ -154,7 +227,7 @@ td.nt{white-space:nowrap;color:var(--mut);font-size:13px}
 td.tw{white-space:normal;min-width:190px;max-width:360px}.inj{color:var(--mut);font-size:12px}
 .lineup{font-weight:700;padding:8px 12px;border-radius:10px;margin:-6px 0 16px;font-size:15px}.lineup.success:before{content:"\2713  "}.lineup.danger:before{content:"\26A0  "}
 
-.odds .seg{margin:2px 0 8px}.ocw{width:100%}.oc{width:100%;height:auto;display:block;font-family:inherit}.odds[data-k=po] .oc-bye,.odds[data-k=po] .oc-title,.odds[data-k=bye] .oc-po,.odds[data-k=bye] .oc-title,.odds[data-k=title] .oc-po,.odds[data-k=title] .oc-bye,.odds[data-k=po] .v-bye,.odds[data-k=po] .v-title,.odds[data-k=bye] .v-po,.odds[data-k=bye] .v-title,.odds[data-k=title] .v-po,.odds[data-k=title] .v-bye{display:none}.oc .gl{stroke:var(--line);stroke-width:1}.oc .ax{fill:var(--mut)}.oc .ln{fill:none;stroke:currentColor;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}.oc .hit{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke}.oc circle{fill:currentColor;stroke:#fff;stroke-width:1.5;r:4.5}.oc .ld{fill:none;stroke:currentColor;stroke-width:1.2;opacity:.7}.oc .lb{fill:currentColor;font-weight:700}.oc .lv{font-weight:500}.oc g[data-r]{cursor:pointer;transition:opacity .15s}.oc:has(g[data-r]:hover) g[data-r]:not(:hover){opacity:.15}.odds.foc .oc g.dim{opacity:.1}.odds.foc .oc g.on{opacity:1}.oc g[data-r]:hover .ln,.oc g.on .ln{stroke-width:5}.ol{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;margin:10px 0 0}.ol button{display:flex;align-items:center;gap:7px;background:none;border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;font-size:13px;color:inherit;cursor:pointer;text-align:left}.ol button b{margin-left:auto;font-weight:600}.ol button.dim{opacity:.35}.ol button.on{border-color:currentColor;font-weight:700}
+.odds .seg{margin:2px 0 8px}.ocw{width:100%}.oc{width:100%;height:auto;display:block;font-family:inherit}.odds .seg{flex-wrap:wrap}.odds .oc,.odds .v-po,.odds .v-bye,.odds .v-title,.odds .v-reach,.odds .v-last{display:none}.odds[data-k=po] .oc-po,.odds[data-k=bye] .oc-bye,.odds[data-k=title] .oc-title,.odds[data-k=reach] .oc-reach,.odds[data-k=last] .oc-last,.odds[data-k=po] .v-po,.odds[data-k=bye] .v-bye,.odds[data-k=title] .v-title,.odds[data-k=reach] .v-reach,.odds[data-k=last] .v-last{display:inline}.odds[data-k=po] .oc-po,.odds[data-k=bye] .oc-bye,.odds[data-k=title] .oc-title,.odds[data-k=reach] .oc-reach,.odds[data-k=last] .oc-last{display:block}.oc .gl{stroke:var(--line);stroke-width:1}.oc .ax{fill:var(--mut)}.oc .ln{fill:none;stroke:currentColor;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}.oc .hit{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke}.oc circle{fill:currentColor;stroke:#fff;stroke-width:1.5;r:4.5}.oc .ld{fill:none;stroke:currentColor;stroke-width:1.2;opacity:.7}.oc .lb{fill:currentColor;font-weight:700}.oc .lv{font-weight:500}.oc g[data-r]{cursor:pointer;transition:opacity .15s}.oc:has(g[data-r]:hover) g[data-r]:not(:hover){opacity:.15}.odds.foc .oc g.dim{opacity:.1}.odds.foc .oc g.on{opacity:1}.oc g[data-r]:hover .ln,.oc g.on .ln{stroke-width:5}.ol{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;margin:10px 0 0}.ol button{display:flex;align-items:center;gap:7px;background:none;border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;font-size:13px;color:inherit;cursor:pointer;text-align:left}.ol button b{margin-left:auto;font-weight:600}.ol button.dim{opacity:.35}.ol button.on{border-color:currentColor;font-weight:700}
 @media(max-width:600px){.ol{grid-template-columns:1fr 1fr}.ol button{font-size:12px;padding:4px 6px}.oc .ln{stroke-width:2.6}.oc circle{r:3.4}}
 /* password gate for the weekly report views (lock.js); podcast tabs stay open */
 .rlocked .refresh,.rlocked .token-panel,.rlocked .rep>:not(.lock):not(.back):not(.subtabs){display:none}

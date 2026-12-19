@@ -16,8 +16,9 @@ function rec(w,l,t){return w+"-"+l+(t?"-"+t:"")}
 function ord(n){return n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th')}
 function ptTime(iso){try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(iso))+" PT"}catch(e){return iso}}
 /* exact clinch flags from tools/power.py; the percentage beside them is still the simulation */
-function spotOf(t,k){if(k==="title"){var v=t.title==null?0:+t.title||0;return{clin:v>=99.95,elim:!!t.title_elim||(t.title===0&&!!t.elim),v:v,scen:""}}var bye=k==="bye";return{clin:!!(bye?t.bye_clinch:t.clinch),elim:!!(bye?t.bye_elim:t.elim),v:+(bye?t.bye:t.playoff)||0,scen:bye?t.bye_scenario:t.scenario}}
+function spotOf(t,k){if(k==="title"){var v=t.title==null?0:+t.title||0;return{clin:v>=99.95,elim:!!t.title_elim||(t.title===0&&!!t.elim),v:v,scen:""}}if(k==="reach"){var rv=t.reach==null?(t.final==null?0:+t.final||0):+t.reach||0;return{clin:rv>=99.95,elim:rv===0&&!!t.title_elim,v:rv,scen:""}}if(k==="last"){var lv=t.last==null?0:+t.last||0;return{clin:false,elim:false,v:lv,scen:""}}var bye=k==="bye";return{clin:!!(bye?t.bye_clinch:t.clinch),elim:!!(bye?t.bye_elim:t.elim),v:+(bye?t.bye:t.playoff)||0,scen:bye?t.bye_scenario:t.scenario}}
 function spotText(t,k,precise){var f=spotOf(t,k),v=f.v,s;
+if(k==="last"&&!(v>0))return "0%";
 if(f.elim)return "\u2717 Eliminated";
 if(!(v>0)||Math.round(v*10)/10===0)s="<0.1%";
 else if(v>=99.95)s=f.clin?"100%":">99.9%";
@@ -25,6 +26,7 @@ else if(!precise&&!f.clin&&Math.round(v)>=100)s=pc(v);
 else s=precise?pc(v):(v>0&&v<0.5?"<1%":Math.round(v)+"%");
 return f.clin?s+" \u2713":s}
 function spotHTML(t,k,precise){var f=spotOf(t,k);
+if(k==="last"&&!(f.v>0))return "0%";
 if(f.elim)return '<span class="elim" title="Mathematically eliminated">\u2717 Eliminated</span>';
 var s=spotText(t,k,precise).replace(/[<>]/g,function(c){return c==="<"? "&lt;":"&gt;"});
 if(f.clin)s=s.replace(" \u2713",' <span class="ck" title="'+(k==="bye"?"Bye clinched (guaranteed bye)":"Clinched (guaranteed spot)")+'">\u2713</span>');
@@ -39,15 +41,15 @@ window.powerOdds=function(b,k){var box=b.closest(".odds");box.setAttribute("data
 function oddsDim(box){var f=box.getAttribute("data-f")||"";box.classList.toggle("foc",!!f);[].forEach.call(box.querySelectorAll("[data-r]"),function(x){var m=f&&x.getAttribute("data-r")!==f;x.classList.toggle("dim",!!m);x.classList.toggle("on",!!f&&!m)})}
 window.powerFocus=function(el,rid){var box=el.closest(".odds"),on=box.getAttribute("data-f")===String(rid);box.setAttribute("data-f",on?"":String(rid));oddsDim(box)};
 var H=D.hist,n=H.length;
-function xl(h){return h.live?"W"+h.week+"*":h.week<0?"Pre-draft":h.week===0?"Pre":"W"+h.week}
+function xl(h,mob){return h.live?"W"+h.week+"*":h.week<0?(mob?"Pre":"Pre-draft"):h.week===0?"Pre":"W"+h.week}
 var SH=[[/^chuba/i,"Chuba"],[/independent/i,"Indep. Variable"],[/^hoosier/i,"Hoosier"],[/omarion/i,"Omarion"],[/^jahsif/i,"Jahsif"],[/^ka13/i,"KA13"],[/^cooked/i,"Cooked"],[/^buck/i,"Buck Love"],[/^lil bro/i,"Lil bro"],[/^robbie/i,"Robbie"],[/^ceedees/i,"CeeDees"],[/^marshawn/i,"Marshawn"]];
 function short0(nm){if(KEY==="best")for(var i=0;i<SH.length;i++)if(SH[i][0].test(nm))return SH[i][1];
 var w=String(nm).replace(/[^\w\s'\u2019.$&-]/g," ").trim().split(/\s+/).filter(Boolean);if(!w.length)return String(nm).slice(0,12);
-if(/^the$/i.test(w[0])&&w.length>1)w.shift();var s=w[0];if(s.length<5&&w[1])s+=" "+w[1];return s.length>12?s.slice(0,11)+"\u2026":s}
+if(/^the$/i.test(w[0])&&w.length>1)w.shift();var s=w[0];if(s.length<5&&w[1])s+=" "+w[1];return s}
 var SHN={},SHC={};T.forEach(function(t){var k=short0(t.name);SHC[k]=(SHC[k]||0)+1});
-T.forEach(function(t){var k=short0(t.name);SHN[t.rid]=SHC[k]>1?(String(t.name).length>15?String(t.name).slice(0,14)+"\u2026":String(t.name)):k});
+T.forEach(function(t){var k=short0(t.name);SHN[t.rid]=SHC[k]>1?String(t.name):k});
 function short(nm){for(var i=0;i<T.length;i++)if(T[i].name===nm)return SHN[T[i].rid];return short0(nm)}
-function shortM(nm){var s=short(nm);return s.length>10?s.slice(0,9).replace(/[\s.]+$/,"")+"\u2026":s}
+function shortM(nm){return short(nm)}
 /* records: D.recs[rid][w-1] = [W,L,T] after completed week w (tools/records.py / power.py); the label uses the current record */
 var RC=D.recs||{},LAST=D.last==null?D.cur-1:D.last;
 function rtx(a){return a?a[0]+"-"+a[1]+(a[2]?"-"+a[2]:""):""}
@@ -57,11 +59,11 @@ var fin=D.finished_games&&D.finished_games.length;
 var recNote=D.final?'Records are through week '+LAST+', the last regular-season week.':LAST<D.cur?'Records are through week '+LAST+' (week '+D.cur+' in progress'+(fin?', with finished games already in the record':'')+').':'Records are through week '+LAST+'.';
 var order=T.slice().sort(function(a,b){return b.playoff-a.playoff||b.bye-a.bye}),ci={},cd={};order.forEach(function(t,i){ci[t.rid]=COL[i%COL.length];cd[t.rid]=DASH[i%DASH.length]});
 function svg(k,mob,cp){/* mobile: two-line end labels (name, then record and odds) so they stay readable without eating the plot width */
-var W=mob?400:cp?1200:1000,Ht=mob?(cp?460:500):cp?330:430,fs=mob?12:14,lw=mob?176:304,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb,gap=Math.round(fs*(mob?2.45:1.4));
+var W=mob?400:cp?1200:1000,fs=mob?12:14,gap=Math.round(fs*(mob?3.2:1.4)),Ht=mob?Math.max(cp?460:560,14+24+T.length*gap+8):cp?330:430,lw=mob?196:304,ml=mob?34:44,mr=lw,mt=14,mb=mob?24:30,cw=W-ml-mr,ch=Ht-mt-mb;
 function X(i){return ml+cw*i/(n-1)}function Y(v){return mt+ch*(1-v/100)}
-var g='<svg class="oc oc-'+k+'" viewBox="0 0 '+W+' '+Ht+'" style="font-size:'+fs+'px" role="img" aria-label="'+(k==="po"?"Playoff":k==="bye"?"Bye":"Championship")+' odds by week">';
+var g='<svg class="oc oc-'+k+'" viewBox="0 0 '+W+' '+Ht+'" style="font-size:'+fs+'px" role="img" aria-label="'+(k==="po"?"Playoff":k==="bye"?"Bye":k==="title"?"Championship":k==="reach"?"Reach the final":"Last place")+' odds by week">';
 [0,25,50,75,100].forEach(function(v){g+='<line class="gl" x1="'+ml+'" x2="'+(W-mr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text class="ax" x="'+(ml-6)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+v+'%</text>'});
-H.forEach(function(h,i){if(mob&&n>8&&i%3&&i!==n-1)return;if(!mob&&n>12&&h.week===0)return;var l=xl(h);g+='<text class="ax" x="'+X(i)+'" y="'+(Ht-8)+'" text-anchor="middle">'+(mob&&l.indexOf("-")>0?'<tspan x="'+X(i)+'" dy="-0.55em">'+l.split("-")[0]+'-</tspan><tspan x="'+X(i)+'" dy="1.1em">'+l.split("-")[1]+'</tspan>':l)+'</text>'});
+H.forEach(function(h,i){if(mob&&n>8&&i!==n-1&&(i%3||i>=n-2))return;if(!mob&&n>12&&h.week===0)return;var l=xl(h,mob);g+='<text class="ax" x="'+(i===0?X(i)+2:X(i))+'" y="'+(Ht-8)+'" text-anchor="'+(i===0?"start":"middle")+'">'+l+'</text>'});
 /* end labels with collision avoidance */
 var L=order.map(function(t){var hv=H[n-1][k]&&(H[n-1][k][t.rid]!=null?H[n-1][k][t.rid]:H[n-1][k][String(t.rid)]);var y=Y(+hv||0);return{t:t,y0:y,y:y}}).sort(function(a,b){return a.y0-b.y0||b.t.playoff-a.t.playoff});
 var lo=mt+fs*(mob?0.9:0.4),hi=mt+ch-(mob?fs*0.6:0);L.forEach(function(l,i){l.y=Math.max(l.y0,i?L[i-1].y+gap:lo)});
@@ -70,7 +72,7 @@ var ly={};L.forEach(function(l){ly[l.t.rid]=l});
 order.slice().reverse().forEach(function(t){var pts=H.map(function(h,i){var hv=h[k]&&(h[k][t.rid]!=null?h[k][t.rid]:h[k][String(t.rid)]);return X(i).toFixed(1)+","+Y(+hv||0).toFixed(1)}).join(" "),l=ly[t.rid],xe=X(n-1),lx=xe+(mob?18:34);
 g+='<g data-r="'+t.rid+'" style="color:'+ci[t.rid]+'" onclick="powerFocus(this,'+t.rid+')"><polyline class="ln" points="'+pts+'"'+(cd[t.rid]?' stroke-dasharray="'+cd[t.rid]+'"':'')+'/><polyline class="hit" points="'+pts+'"><title>'+esc(t.name)+' ('+recNow(t)+')</title></polyline>';
 H.forEach(function(h,i){var hv=h[k]&&(h[k][t.rid]!=null?h[k][t.rid]:h[k][String(t.rid)]);hv=+hv||0;g+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(hv).toFixed(1)+'"><title>'+esc(t.name)+', '+xl(h)+': '+pc(hv)+(function(r){return r?' (record '+r+(h.live?', week '+h.week+' in progress':' after week '+Math.min(h.week,LAST))+')':''})(recAt(t.rid,h))+(h.live&&t.wk?'; week '+h.week+' so far '+f1(t.wk.locked)+' pts, projected '+f1(t.wk.mu):'')+'</title></circle>'});
-var elim=(k==="po"&&t.elim)||(k==="bye"&&t.bye_elim)||(k==="title"&&(t.title_elim||t.elim));
+var elim=(k==="po"&&t.elim)||(k==="bye"&&t.bye_elim)||((k==="title"||k==="reach")&&(t.title_elim||t.elim));
 var tip=esc(t.name)+' ('+recNow(t)+')';
 if(k==="po"&&t.clinch)tip+=". Clinched (guaranteed spot)";
 else if(k==="bye"&&t.bye_clinch)tip+=". Bye clinched (guaranteed bye)";
@@ -81,7 +83,7 @@ else if(k==="bye"&&t.bye_scenario)tip+=". "+esc(t.bye_scenario);
 g+='<path class="ld" d="M'+(xe+5)+' '+l.y0.toFixed(1)+'L'+(lx-4)+' '+l.y.toFixed(1)+'"/><text class="lb" x="'+lx+'" y="'+(l.y+fs*(mob?-0.15:0.36)).toFixed(1)+'">'+esc(mob?shortM(t.name):short(t.name))+(mob?'<tspan class="l2" x="'+lx+'" dy="1.15em">':' ')+'<tspan class="rc">('+recNow(t)+')</tspan> <tspan class="lv'+(elim?' elim':'')+'">'+esc(spotText(t,k,false))+'</tspan>'+(mob?'</tspan>':'')+'<title>'+tip+'</title></text></g>'});
 return g+'</svg>'}
 /* one builder per league (several leagues can be on one page); the resize handler redraws each chart with its own */
-var OB=window.__oddsB=window.__oddsB||{};OB[KEY]=function(mob,cp){return svg("po",mob,cp)+(NB?svg("bye",mob,cp):"")+svg("title",mob,cp)};
+var OB=window.__oddsB=window.__oddsB||{};OB[KEY]=function(mob,cp){return svg("po",mob,cp)+(NB?svg("bye",mob,cp):"")+svg("title",mob,cp)+svg("reach",mob,cp)+svg("last",mob,cp)};
 function isMob(){return (window.innerWidth||1000)<700}
 if(!window.__oddsRz){window.__oddsRz=1;window.addEventListener("resize",function(){var m=isMob();[].forEach.call(document.querySelectorAll(".odds .ocw"),function(w){var b=window.__oddsB[w.getAttribute("data-key")];if(w.getAttribute("data-m")!==String(m)&&b){w.setAttribute("data-m",String(m));w.innerHTML=b(m,w.getAttribute("data-c")==="1");oddsDim(w.closest(".odds"))}})})}
 var hz=D.inj_hazard||{},CA=D.cal||{source:"own",seasons:["Best League 2025","Best League 2022"]};
@@ -93,15 +95,18 @@ var meth=cp?'':'<h3 class="mh">How the odds are built</h3><ul class="meth">'+
 '<li><b>Each week:</b> real points per game blend in with projections, and the roster edge is trusted more ('+D.beta_now+' now).</li>'+
 (D.final?'':(LAST<D.cur?'<li><b>Week '+D.cur+' (in progress):</b> points already scored count; players whose game is over keep their real points, players in a game under way keep their points so far plus the rest of their projection scaled by the game time left, and only players still to play are simulated.</li>':''))+(D.final?'<li><b>Regular season:</b> weeks 1\u2013'+D.reg_end+' are complete. The field is the standings. Championship odds keep going through the winners bracket.</li>':'<li><b>Rest of season:</b> simulated '+D.sims.toLocaleString("en-US")+' times; every score varies by \u00b1'+f1(D.sd_noise)+' pts, plus a hidden boost or drag per team (\u00b1'+f1(D.tau_now)+' now).</li>')+
 '<li><b>Championship:</b> each point uses only what was known then, then plays Sleeper\u2019s fixed winners bracket. A decided playoff game uses the real result. The current playoff week counts finished starters at their real points and unfinished starters with the remaining projection. A team out of that bracket is 0. The champion is 100.</li>'+
+'<li><b>Reach the final:</b> the same winners-bracket games as Championship %. A team that wins the title also reached the final, so its reach-the-final chance is at least its championship chance. The two finalists\u2019 chances add up to 200%.</li>'+
+'<li><b>Last place:</b> '+(D.last_rule?esc(D.last_rule):("The chance of finishing last, "+(D.last_place||D.nteams||T.length)+"th in this league."))+'</li>'+
 '<li><b>Injuries:</b> in each simulated week a healthy player can start missing games (about '+Math.round(100*(hz.RB||0))+'% chance per game at QB/RB/WR/TE, from Sleeper game logs 2021\u201325) for 1 game up to the rest of the season; the best lineup re-forms from the bench or waivers, so depth matters.</li></ul>';
-if(D.final){var capFinal='Each point reruns the simulation with only what was known after that week. Playoff and bye rates after week '+D.reg_end+' are the final field. Championship odds continue through the playoff weeks'+(D.cur?' (W'+D.cur+(H[n-1]&&H[n-1].live?'*':'')+' = now)':'')+'. '+recNote;
+if(D.final){var capFinal='Each point reruns the simulation with only what was known after that week. Playoff and bye rates after week '+D.reg_end+' are the final field. Championship odds, the chance of reaching the final, and the chance of finishing last continue through the playoff weeks'+(D.cur?' (W'+D.cur+(H[n-1]&&H[n-1].live?'*':'')+' = now)':'')+'. '+recNote;
 if(cp)h.push('<section class="odds repodds" data-k="po"><h2>Playoff odds through the season</h2><p class="cap">'+capFinal+(opt.link?' Method on the <a href="'+esc(opt.link)+'">Power Rankings</a> tab.':'')+'</p>');
 else h.push('<section class="odds" data-k="po"><h2>Odds through the season</h2><p class="cap">'+capFinal+'</p>');
 }else if(cp)h.push('<section class="odds repodds" data-k="po"><h2>Playoff odds through the season</h2><p class="cap">Each point is the Power Rankings simulation rerun with only what was known after that week (W'+D.cur+'* = now). Tap a team to spotlight it'+(opt.link?'; method on the <a href="'+esc(opt.link)+'">Power Rankings</a> tab':'')+'. '+recNote+'</p>');
-else h.push('<section class="odds" data-k="po"><h2>Odds through the season</h2><p class="cap">Each point reruns the simulation with only what was known after that week. Pre-draft = '+(noKeep?'before the draft':'keepers only')+'; Pre = after the draft; W'+D.cur+'* = now (week '+D.cur+' in progress). Hover or tap a team to spotlight it. '+recNote+'</p>');
-h.push('<div class="seg"><button type="button" aria-pressed="true" onclick="powerOdds(this,\'po\')">Playoff %</button>'+(NB?'<button type="button" aria-pressed="false" onclick="powerOdds(this,\'bye\')">Bye %</button>':'')+'<button type="button" aria-pressed="false" onclick="powerOdds(this,\'title\')">Championship %</button></div>');
+else h.push('<section class="odds" data-k="po"><h2>Odds through the season</h2><p class="cap">Each point reruns the simulation with only what was known after that week. Pre-draft = '+(noKeep?'before the draft':'keepers only')+'; Pre = after the draft; W'+D.cur+'* = now (week '+D.cur+' in progress). Hover or tap a team to spotlight it. Last place is the chance of finishing last. '+recNote+'</p>');
+var lastLabel=(D.last_place||D.nteams||T.length);
+h.push('<div class="seg"><button type="button" aria-pressed="true" onclick="powerOdds(this,\'po\')">Playoff %</button>'+(NB?'<button type="button" aria-pressed="false" onclick="powerOdds(this,\'bye\')">Bye %</button>':'')+'<button type="button" aria-pressed="false" onclick="powerOdds(this,\'title\')">Championship %</button><button type="button" aria-pressed="false" onclick="powerOdds(this,\'reach\')">Reach the final</button><button type="button" aria-pressed="false" onclick="powerOdds(this,\'last\')">'+lastLabel+(lastLabel%100>10&&lastLabel%100<14?"th":["th","st","nd","rd"][lastLabel%10]||"th")+' place</button></div>');
 h.push('<div class="ocw" data-key="'+esc(KEY)+'" data-m="'+isMob()+'" data-c="'+(cp?1:0)+'">'+OB[KEY](isMob(),cp)+'</div><div class="ol">');
-order.forEach(function(t){h.push('<button type="button" data-r="'+t.rid+'" onclick="powerFocus(this,'+t.rid+')"><span class="top"><svg width="26" height="8"><line x1="1" y1="4" x2="25" y2="4" stroke="'+ci[t.rid]+'" stroke-width="4"'+(cd[t.rid]?' stroke-dasharray="7 3"':'')+'/></svg><span class="nm">'+esc(short(t.name))+'</span><span class="rc">('+recNow(t)+')</span><b class="v-po'+(t.elim?' elim':'')+'">'+spotHTML(t,"po",false)+'</b><b class="v-bye'+(t.bye_elim?' elim':'')+'">'+spotHTML(t,"bye",false)+'</b><b class="v-title'+((t.title_elim||t.elim)?' elim':'')+'">'+(t.title==null?"\u2014":spotHTML(t,"title",false))+'</b></span>'+spotLine(t,"po")+spotLine(t,"bye")+'</button>')});
+order.forEach(function(t){h.push('<button type="button" data-r="'+t.rid+'" onclick="powerFocus(this,'+t.rid+')"><span class="top"><svg width="26" height="8"><line x1="1" y1="4" x2="25" y2="4" stroke="'+ci[t.rid]+'" stroke-width="4"'+(cd[t.rid]?' stroke-dasharray="7 3"':'')+'/></svg><span class="nm">'+esc(short(t.name))+'</span><span class="rc">('+recNow(t)+')</span><b class="v-po'+(t.elim?' elim':'')+'">'+spotHTML(t,"po",false)+'</b><b class="v-bye'+(t.bye_elim?' elim':'')+'">'+spotHTML(t,"bye",false)+'</b><b class="v-title'+((t.title_elim||t.elim)?' elim':'')+'">'+(t.title==null?"\u2014":spotHTML(t,"title",false))+'</b><b class="v-reach'+((t.title_elim||t.elim)?' elim':'')+'">'+(t.reach==null&&t.final==null?"\u2014":spotHTML(t,"reach",false))+'</b><b class="v-last">'+(t.last==null?"\u2014":spotHTML(t,"last",false))+'</b></span>'+spotLine(t,"po")+spotLine(t,"bye")+'</button>')});
 var anySpot=T.some(function(t){return t.clinch||t.elim||t.bye_clinch||t.bye_elim||t.scenario||t.bye_scenario});
 h.push('</div>'+(anySpot?'<p class="lgnd"><span class="ck">\u2713</span> Clinched (guaranteed spot). <span class="elim">\u2717</span> Mathematically eliminated. A bye check is a guaranteed bye, and a bye \u2717 means that bye is out of reach. The line under a team is what still has to happen.</p>':'')+meth+'</section>')
 return h.join("")}
