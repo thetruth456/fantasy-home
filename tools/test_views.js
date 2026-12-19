@@ -36,15 +36,17 @@ const base = {
   inj_hazard: { RB: 0.05 }, cal: { source: "own", n: 48, seasons: ["Best League 2025", "Best League 2022"] },
   recs: { "1": [[6, 2, 0]], "2": [[4, 4, 0]] },
   hist: [
-    { week: 8, po: { "1": 40, "2": 60 }, bye: { "1": 10, "2": 20 }, st: { "1": 100, "2": 120 } },
-    { week: 9, po: { "1": 45, "2": 55 }, bye: { "1": 12, "2": 18 }, st: { "1": 108, "2": 112 } },
-    { week: 10, live: true, po: { "1": 70, "2": 40 }, bye: { "1": 10, "2": 10 }, st: { "1": 115, "2": 109 } },
+    { week: 8, po: { "1": 40, "2": 60 }, bye: { "1": 10, "2": 20 }, title: { "1": 18, "2": 22 }, st: { "1": 100, "2": 120 } },
+    { week: 9, po: { "1": 45, "2": 55 }, bye: { "1": 12, "2": 18 }, title: { "1": 20, "2": 19 }, st: { "1": 108, "2": 112 } },
+    { week: 10, live: true, po: { "1": 70, "2": 40 }, bye: { "1": 10, "2": 10 }, title: { "1": 28, "2": 12 }, st: { "1": 115, "2": 109 } },
   ],
   stake: { "1": { opp: 2, win: 80.5, loss: 40.1 }, "2": { opp: 1, win: 55, loss: 20 } },
   teams: [team(1, "Free Aaron"), team(2, "Cooked")],
 };
 const html = power.buildPower(base);
 if (html.indexOf("Odds through the season") < 0) fail("odds chart missing");
+if (html.indexOf("Championship %") < 0) fail("championship toggle missing");
+if (html.indexOf("Playoff %") < 0 || html.indexOf("Bye %") < 0) fail("playoff or bye toggle missing");
 if (html.indexOf("Odds through the season") > html.indexOf("at stake this week")) fail("odds chart is no longer first");
 if (html.indexOf("Methodology") > html.indexOf("at stake this week")) fail("stake table is not below the existing sections");
 if (!html.includes("Free Aaron (6-2)")) fail("record-next-to-name missing");
@@ -160,12 +162,13 @@ if (scan.includes("(you)") || scan.includes("kfelder")) fail("scan view highligh
 const done = power.buildPower(Object.assign({}, base, {
   cur: 15, reg_end: 14, last: 14, final: true, stake: null, pstart: 15, end: 17,
   hist: [
-    { week: 13, po: { "1": 80, "2": 20 }, bye: { "1": 40, "2": 5 }, st: { "1": 110, "2": 100 } },
-    { week: 14, live: false, final: true, po: { "1": 100, "2": 0 }, bye: { "1": 100, "2": 0 } },
+    { week: 13, po: { "1": 80, "2": 20 }, bye: { "1": 40, "2": 5 }, title: { "1": 24, "2": 3 }, st: { "1": 110, "2": 100 } },
+    { week: 14, live: false, final: true, po: { "1": 100, "2": 0 }, bye: { "1": 100, "2": 0 }, title: { "1": 31, "2": 0 } },
+    { week: 15, live: true, po: { "1": 100, "2": 0 }, bye: { "1": 100, "2": 0 }, title: { "1": 34.5, "2": 0 } },
   ],
   teams: [
-    team(1, "Free Aaron", { playoff: 100, bye: 100, first: 100, title: null, clinch: true, bye_clinch: true, elim: false, bye_elim: false, left: [], sos: null, po_neutral: 100, strength: 120, ap: 62, w: 8, l: 6, t: 0, pf: 1400 }),
-    team(2, "Cooked", { playoff: 0, bye: 0, first: 0, title: 0, clinch: false, bye_clinch: false, elim: true, bye_elim: true, left: [], sos: null, po_neutral: 0, strength: 99, ap: 38, w: 4, l: 10, t: 0, pf: 1100 }),
+    team(1, "Free Aaron", { playoff: 100, bye: 100, first: 100, title: 34.5, title_elim: false, clinch: true, bye_clinch: true, elim: false, bye_elim: false, left: [], sos: null, po_neutral: 100, strength: 120, ap: 62, w: 8, l: 6, t: 0, pf: 1400 }),
+    team(2, "Cooked", { playoff: 0, bye: 0, first: 0, title: 0, title_elim: true, clinch: false, bye_clinch: false, elim: true, bye_elim: true, left: [], sos: null, po_neutral: 0, strength: 99, ap: 38, w: 4, l: 10, t: 0, pf: 1100 }),
   ],
 }));
 if (done.includes("at stake this week")) fail("final snapshot still has a stake table");
@@ -174,8 +177,11 @@ if (done.includes("Schedule left")) fail("final snapshot still has a schedule he
 if (done.includes("in progress")) fail("final snapshot still says a week is in progress");
 if (done.includes("Bubble:")) fail("final snapshot still has a bubble");
 if (!done.includes("after week 14")) fail("final snapshot is not labeled with the last regular-season week");
-if (!done.includes("final field after week 14")) fail("odds chart does not say the field is final");
-if (!done.includes("title not decided")) fail("undecided title was shown as a percent");
+if (!done.includes("Playoff and bye rates after week 14")) fail("odds chart does not say the field is final");
+if (!done.includes("Championship %")) fail("final snapshot lost the championship toggle");
+if (!done.includes("34.5% to win it all")) fail("simulated title odds missing after the regular season");
+if (done.includes("title not decided")) fail("title stayed blank after championship odds were filled");
+if (done.indexOf("W15*") < 0) fail("championship series did not extend into the playoff week");
 if (!done.includes("The regular season is over, so the standing is final.")) fail("playoff picture is not marked final");
 if (!done.includes("Eliminated")) fail("eliminated team missing");
 if (done.includes("(you)") || done.includes("kfelder") || done.includes('class="you"')) fail("final snapshot highlighted Kyle");
