@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
 import leagues  # noqa: E402
 import playoffs  # noqa: E402
+import playoff_features as PF  # noqa: E402
 import podcast  # noqa: E402
 import power  # noqa: E402
 
@@ -876,6 +877,26 @@ class Playoffs(unittest.TestCase):
         got = playoffs.team_outlook(team, players, sched, allowed, league)
         self.assertEqual(got["used"], "roster")
         self.assertEqual(got["overall"], 1.0)
+
+    def test_head_to_head_preview_keeps_the_named_sides(self):
+        pair = dict(rid_a=1, rid_b=2, wins_a=2, wins_b=0, ties=0,
+                    games=[dict(season="2024", week=15, round="Round 1", pts_a=120.0, pts_b=90.0)])
+        got = PF.h2h_for(pair, 2, 1)
+        self.assertEqual(got["wins_a"], 0)
+        self.assertEqual(got["wins_b"], 2)
+        self.assertEqual(got["games"][0]["pts_a"], 90.0)
+        empty = PF.h2h_for(None, 1, 2)
+        self.assertIn("have not met", empty["note"])
+
+    def test_best_lineup_gap_uses_flex_and_real_points(self):
+        slots = ["QB", "RB", "WR", "FLEX"]
+        players = {"qb": {"position": "QB"}, "rb": {"position": "RB"}, "wr": {"position": "WR"}, "wr2": {"position": "WR"}}
+        match = dict(roster_id=1, starters=["qb", "rb", "wr", "0"], points=23,
+                     players=["qb", "rb", "wr", "wr2"],
+                     players_points={"qb": 10, "rb": 5, "wr": 8, "wr2": 12})
+        got = PF.one_gap(slots, match, players)
+        self.assertAlmostEqual(got["opt"], 35)
+        self.assertAlmostEqual(got["gap"], 12)
 
 
 class Pages(unittest.TestCase):

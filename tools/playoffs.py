@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import leagues as LG  # noqa: E402
+import playoff_features as PF  # noqa: E402
 import sources as S  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -425,7 +426,8 @@ def build_league(lg, shared):
     current_uids = {t["uid"] for t in teams}
     current_by_uid = {t["uid"]: t for t in teams}
     seasons, games, skipped, finishes = [], [], [], []
-    for prev in previous_chain(L):
+    previous = previous_chain(L)
+    for prev in previous:
         season = str(prev.get("season") or "")
         try:
             got = season_playoff_games(prev, current_uids)
@@ -445,36 +447,43 @@ def build_league(lg, shared):
     outlook.sort(key=lambda x: (-(x["overall"] if x["overall"] is not None else -1), x["name"].lower()))
     used = "starters" if all(t["used"] == "starters" for t in outlook) else "starters, or the roster when no starters are set"
     now = datetime.datetime.now(datetime.timezone.utc)
-    return dict(
+    history = dict(
+        seasons=seasons,
+        skipped=skipped,
+        teams=[dict(rid=t["rid"], name=t["name"]) for t in teams],
+        pairs=pairs,
+        empty=not pairs,
+        note=history_note(seasons, pairs),
+    )
+    outlook_block = dict(
+        weeks=list(PLAYOFF_WEEKS),
+        used=used,
+        baseline_weeks=sorted(shared["week_stats"]),
+        note=("Each number rates a team's current starters by the NFL opponents they face "
+              "in Weeks 15-17. Above 1.00 is easier than average, 1.00 is average, and "
+              "below 1.00 is harder. The comparison uses completed weeks only."),
+        teams=outlook,
+    )
+    data = dict(
         key=lg["key"],
         title=lg["name"],
         league=L.get("name") or lg["name"],
         season=str(L.get("season") or shared["season"]),
         asof=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        history=dict(
-            seasons=seasons,
-            skipped=skipped,
-            teams=[dict(rid=t["rid"], name=t["name"]) for t in teams],
-            pairs=pairs,
-            empty=not pairs,
-            note=history_note(seasons, pairs),
-        ),
+        history=history,
         past=dict(
             seasons=finishes,
             managers=manager_records(finishes, teams),
             empty=not finishes,
             note=past_note(finishes),
         ),
-        outlook=dict(
-            weeks=list(PLAYOFF_WEEKS),
-            used=used,
-            baseline_weeks=sorted(shared["week_stats"]),
-            note=("Each number rates a team's current starters by the NFL opponents they face "
-                  "in Weeks 15-17. Above 1.00 is easier than average, 1.00 is average, and "
-                  "below 1.00 is harder. The comparison uses completed weeks only."),
-            teams=outlook,
-        ),
+        outlook=outlook_block,
     )
+    try:
+        data.update(PF.build_features(lg, L, teams, shared, history, outlook_block, previous))
+    except Exception as e:  # noqa: BLE001
+        S.log("WARNING: playoff features for %s failed (%s)" % (lg["key"], e))
+    return data
 
 
 def write_snapshot(data, out_dir):

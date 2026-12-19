@@ -56,7 +56,8 @@ jobs.push(loadFile(k+"-playoff-data.js","playoff",k))});return Promise.all(jobs)
 function redraw(key){var P=window.POWER&&window.POWER[key],pbox=document.getElementById(key+"-power");
 if(pbox&&window.buildPower&&P){var html=window.buildPower(P),PO=window.PLAYOFFS&&window.PLAYOFFS[key];
 if(window.buildPlayoffs)html+=PO?window.buildPlayoffs(PO):'<p class="cap">Playoff history and outlook data is missing.</p>';
-pbox.innerHTML=html}
+pbox.innerHTML=html;
+if(window.bindPlayoffCards&&PO)window.bindPlayoffCards(pbox,PO)}
 var D=window.PODCAST&&window.PODCAST[key],box=document.getElementById(key+"-podcast");
 if(box&&window.buildPodcast&&D)box.innerHTML=window.buildPodcast(D)}
 function rankRefresh(){

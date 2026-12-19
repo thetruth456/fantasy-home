@@ -203,8 +203,184 @@ h+="</div>"}
 h+="</section>";
 return h}
 
+function pct(v){if(typeof v!=="number"||!isFinite(v))return "\u2014";
+if(v>=99.95)return ">99.9%";
+if(v>0&&v<0.1)return "<0.1%";
+return (Math.round(v*10)/10).toFixed(1)+"%"}
+function outlookText(o){if(!o||typeof o.value!=="number")return "no rating";
+var n=Math.round(o.value*100)/100;
+return f2(n)+(n>1?" (easier)":n<1?" (harder)":" (average)")}
+function starterLine(side){
+var rows=(side&&side.starters&&side.starters.starters)||[];
+if(!rows.length)return "Starter projections are not available.";
+return rows.map(function(p){
+var bit=esc(p.name)+(p.pos?" ("+esc(p.pos)+")":"");
+if(typeof p.pts==="number"&&p.pts)bit+=" "+f2(p.pts)+" so far";
+if(typeof p.proj==="number")bit+=", proj "+f2(p.proj);
+return bit}).join("; ")}
+function previewSection(P,league){
+if(!P)return "";
+var h='<section class="playoff-preview" id="playoff-preview"><h2>Matchup previews</h2>';
+h+='<p class="cap">'+esc(P.note||"")+" "+esc(P.odds_note||"")+"</p>";
+if(!P.started){h+="</section>";return h}
+(P.games||[]).forEach(function(g){
+h+='<article class="preview-game"><h3 class="subh">'+esc(g.round)+": "+esc(g.a.name)+" vs "+esc(g.b.name)+"</h3>";
+if(g.live&&(typeof g.a.pts==="number"||typeof g.b.pts==="number"))
+h+='<p class="preview-line"><span class="k">Score so far:</span> '+esc(g.a.name)+" "+f2(g.a.pts||0)+", "+esc(g.b.name)+" "+f2(g.b.pts||0)+"</p>";
+if(g.decided&&g.winner)
+h+='<p class="preview-line"><span class="k">Result:</span> '+esc(g.winner===g.a.rid?g.a.name:g.b.name)+" won</p>";
+h+='<p class="preview-line"><span class="k">Title odds now:</span> '+esc(g.a.name)+" "+pct(g.a.title)+", "+esc(g.b.name)+" "+pct(g.b.title)+"</p>";
+if(g.stake&&typeof g.stake.a_win==="number"){
+h+='<p class="preview-line"><span class="k">If '+esc(g.a.name)+" wins:</span> "+esc(g.a.name)+" "+pct(g.stake.a_win)+", "+esc(g.b.name)+" "+pct(g.stake.b_loss)+"</p>";
+h+='<p class="preview-line"><span class="k">If '+esc(g.b.name)+" wins:</span> "+esc(g.b.name)+" "+pct(g.stake.b_win)+", "+esc(g.a.name)+" "+pct(g.stake.a_loss)+"</p>";
+}else if(g.stake&&g.stake.note)h+='<p class="preview-line"><span class="k">Title odds:</span> '+esc(g.stake.note)+"</p>";
+var h2hNote=(g.h2h&&g.h2h.played)?(g.a.name+" is "+g.h2h.wins_a+"-"+g.h2h.wins_b+(g.h2h.ties?"-"+g.h2h.ties:"")+" against "+g.b.name+" in these playoffs."):((g.h2h&&g.h2h.note)||"These two teams have not met in the playoffs on record.");
+h+='<p class="preview-line"><span class="k">Playoff meetings:</span> '+esc(h2hNote)+"</p>";
+if(g.h2h&&g.h2h.games&&g.h2h.games.length){
+h+='<ul class="preview-h2h">';
+g.h2h.games.forEach(function(m){
+var left=m.pts_a>m.pts_b?g.a.name:g.b.name;
+h+="<li>"+esc(m.season)+" Week "+esc(m.week)+" "+esc(m.round)+": "+esc(left)+" "+f2(Math.max(m.pts_a,m.pts_b))+"\u2013"+f2(Math.min(m.pts_a,m.pts_b))+"</li>"});
+h+="</ul>"}
+h+='<p class="preview-line"><span class="k">Week '+esc(g.week)+" outlook:</span> "+esc(g.a.name)+" "+esc(outlookText(g.a.outlook))+", "+esc(g.b.name)+" "+esc(outlookText(g.b.outlook))+". Above 1.00 is easier.</p>";
+h+='<p class="preview-line"><span class="k">'+esc(g.a.name)+" starters:</span> "+starterLine(g.a)+"</p>";
+h+='<p class="preview-line"><span class="k">'+esc(g.b.name)+" starters:</span> "+starterLine(g.b)+"</p>";
+h+="</article>"});
+(P.unset||[]).forEach(function(u){h+='<p class="cap">'+esc(u.round)+": "+esc(u.note)+"</p>"});
+if(P.byes&&P.byes.length){
+h+='<p class="preview-line"><span class="k">Bye this round:</span> '+P.byes.map(function(t){
+return esc(t.name)+" ("+pct(t.title)+" title odds)"}).join(", ")+".</p>"}
+h+="</section>";
+return h}
+function starsSection(S){
+if(!S)return "";
+var h='<section class="playoff-stars" id="playoff-stars"><h2>Playoff stars</h2><p class="cap">'+esc(S.note||"")+"</p>";
+if(S.games&&S.games.length){
+h+='<div class="scroll"><table class="stars"><thead><tr><th>Player</th><th>Team</th><th>When</th><th>Points</th></tr></thead><tbody>';
+S.games.forEach(function(r){
+h+="<tr><td class=\"nm\">"+esc(r.name)+(r.pos?" ("+esc(r.pos)+")":"")+"</td><td>"+esc(r.team)+"</td><td>"+esc(r.season)+" Week "+esc(r.week)+" · "+esc(r.round)+"</td><td>"+f2(r.pts)+"</td></tr>"});
+h+="</tbody></table></div>"}
+if(S.title_runs&&S.title_runs.length){
+h+='<h3 class="subh">Title-run leaders</h3><p class="cap">Starters who scored the most for that season\u2019s champion across the champion\u2019s playoff games.</p>';
+h+='<div class="scroll"><table class="stars"><thead><tr><th>Season</th><th>Champion</th><th>Player</th><th>Playoff points</th></tr></thead><tbody>';
+S.title_runs.forEach(function(run){
+(run.leaders||[]).forEach(function(p,i){
+h+="<tr><td>"+(i?"":esc(run.season))+"</td><td>"+(i?"":esc(run.team))+"</td><td class=\"nm\">"+esc(p.name)+(p.pos?" ("+esc(p.pos)+")":"")+"</td><td>"+f2(p.pts)+"</td></tr>"});
+});
+h+="</tbody></table></div>"}
+h+="</section>";
+return h}
+function blunderSection(B){
+if(!B)return "";
+var h='<section class="playoff-blunders" id="playoff-blunders"><h2>Bench blunders</h2>';
+h+='<h3 class="subh">Would have won with the best lineup</h3><p class="cap">'+esc(B.note_past||"")+"</p>";
+if(B.past&&B.past.length){
+h+='<div class="scroll"><table class="blunders"><thead><tr><th>When</th><th>Team</th><th>Opponent</th><th>Actual</th><th>Best lineup</th><th>Gap</th></tr></thead><tbody>';
+B.past.forEach(function(r){
+h+="<tr><td>"+esc(r.season)+" Week "+esc(r.week)+" · "+esc(r.round)+"</td><td class=\"nm\">"+esc(r.team)+"</td><td>"+esc(r.opp)+" "+f2(r.opp_pts)+"</td><td>"+f2(r.actual)+"</td><td>"+f2(r.opt)+"</td><td>"+f2(r.gap)+"</td></tr>"});
+h+="</tbody></table></div>"}
+else h+='<p class="cap">No completed playoff game on record flipped on the best legal lineup.</p>';
+h+='<h3 class="subh">Points left on the bench</h3><p class="cap">'+esc(B.note_current||"")+"</p>";
+if(B.current&&B.current.length){
+h+='<div class="scroll"><table class="blunders"><thead><tr><th>When</th><th>Team</th><th>Opponent</th><th>Actual</th><th>Best lineup</th><th>Left on bench</th><th>Gap</th></tr></thead><tbody>';
+B.current.forEach(function(r){
+h+="<tr><td>"+esc(r.season)+" Week "+esc(r.week)+(r.live?" · in progress":"")+" · "+esc(r.round)+"</td><td class=\"nm\">"+esc(r.team)+"</td><td>"+esc(r.opp)+"</td><td>"+f2(r.actual)+"</td><td>"+f2(r.opt)+"</td><td>"+f2(r.left)+"</td><td>"+f2(r.gap)+"</td></tr>"});
+h+="</tbody></table></div>"}
+h+="</section>";
+return h}
+function cardsSection(D){
+if(!D||!D.preview)return "";
+var h='<section class="playoff-cards" id="playoff-cards"><h2>Shareable playoff cards</h2><p class="cap">Portrait cards for a group chat, drawn in this browser. Download a PNG or share it if the phone allows that.</p><div class="card-actions">';
+(D.preview.games||[]).forEach(function(g,i){
+h+='<button type="button" class="card-btn" data-card="game" data-i="'+i+'">Card: '+esc(g.a.name)+" vs "+esc(g.b.name)+"</button>"});
+(D.odds||[]).forEach(function(t,i){
+h+='<button type="button" class="card-btn" data-card="odds" data-i="'+i+'">Odds: '+esc(t.name)+"</button>"});
+h+='</div><canvas id="playoff-card-canvas" class="card-canvas" width="1080" height="1350" hidden></canvas><p class="cap card-status" role="status"></p></section>';
+return h}
+function wrapText(ctx,text,x,y,max,lh,maxLines){
+var words=String(text||"").split(" "),line="",n=0;
+for(var i=0;i<words.length;i++){
+var test=line?line+" "+words[i]:words[i];
+if(ctx.measureText(test).width>max&&line){ctx.fillText(line,x,y);y+=lh;n++;line=words[i];if(n>=maxLines-1)break}
+else line=test}
+if(line&&n<maxLines)ctx.fillText(line,x,y);
+return y+lh}
+function drawCard(canvas,D,kind,i){
+var ctx=canvas.getContext("2d"),W=1080,H=1350;
+canvas.width=W;canvas.height=H;
+ctx.fillStyle="#0f6b3f";ctx.fillRect(0,0,W,H);
+ctx.fillStyle="#f5b800";ctx.fillRect(0,0,W,18);
+ctx.fillStyle="#ffffff";
+ctx.font="700 42px system-ui,sans-serif";
+ctx.fillText(D.league||D.title||"Playoffs",64,90);
+ctx.font="600 28px system-ui,sans-serif";
+ctx.fillStyle="#d9f3e2";
+var y=150;
+if(kind==="game"){
+var g=(D.preview.games||[])[i];
+if(!g)return;
+ctx.fillStyle="#ffffff";ctx.font="700 36px system-ui,sans-serif";
+y=wrapText(ctx,g.round+" · Week "+g.week,64,y,952,44,2);
+ctx.font="700 48px system-ui,sans-serif";
+y=wrapText(ctx,g.a.name,64,y+10,952,56,2);
+ctx.font="600 28px system-ui,sans-serif";ctx.fillStyle="#d9f3e2";
+ctx.fillText("Title odds "+pct(g.a.title),64,y);y+=50;
+ctx.fillStyle="#ffffff";ctx.font="700 48px system-ui,sans-serif";
+y=wrapText(ctx,"vs "+g.b.name,64,y,952,56,2);
+ctx.font="600 28px system-ui,sans-serif";ctx.fillStyle="#d9f3e2";
+ctx.fillText("Title odds "+pct(g.b.title),64,y);y+=56;
+ctx.fillStyle="#ffffff";ctx.font="500 28px system-ui,sans-serif";
+if(g.stake&&typeof g.stake.a_win==="number"){
+y=wrapText(ctx,"If "+g.a.name+" wins: "+pct(g.stake.a_win)+" / "+pct(g.stake.b_loss),64,y,952,36,2);
+y=wrapText(ctx,"If "+g.b.name+" wins: "+pct(g.stake.b_win)+" / "+pct(g.stake.a_loss),64,y,952,36,2)}
+var h2hCard=(g.h2h&&g.h2h.played)?(g.a.name+" is "+g.h2h.wins_a+"-"+g.h2h.wins_b+" against "+g.b.name+" in these playoffs."):((g.h2h&&g.h2h.note)||"");
+y=wrapText(ctx,h2hCard,64,y+8,952,36,2);
+y=wrapText(ctx,"Outlook: "+g.a.name+" "+outlookText(g.a.outlook)+"; "+g.b.name+" "+outlookText(g.b.outlook),64,y,952,36,3);
+y=wrapText(ctx,g.a.name+": "+(((g.a.starters||{}).starters)||[]).map(function(p){return p.name+(typeof p.proj==="number"?" "+f2(p.proj):"")}).join(", "),64,y+8,952,36,3);
+wrapText(ctx,g.b.name+": "+(((g.b.starters||{}).starters)||[]).map(function(p){return p.name+(typeof p.proj==="number"?" "+f2(p.proj):"")}).join(", "),64,y,952,36,3);
+}else{
+var t=(D.odds||[])[i];
+if(!t)return;
+ctx.fillStyle="#ffffff";ctx.font="700 52px system-ui,sans-serif";
+y=wrapText(ctx,t.name,64,180,952,60,3);
+ctx.font="700 72px system-ui,sans-serif";ctx.fillStyle="#f5b800";
+ctx.fillText(pct(t.title),64,y+40);
+ctx.fillStyle="#ffffff";ctx.font="500 32px system-ui,sans-serif";
+ctx.fillText("chance to win the title",64,y+100);
+}
+ctx.fillStyle="#d9f3e2";ctx.font="500 24px system-ui,sans-serif";
+ctx.fillText("Fantasy home base",64,H-56);
+}
+function downloadCard(canvas,name){
+canvas.toBlob(function(blob){
+if(!blob)return;
+var a=document.createElement("a");
+a.href=URL.createObjectURL(blob);a.download=name;a.click();
+setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+},"image/png")}
+window.bindPlayoffCards=function(root,D){
+if(!root||!D)return;
+var canvas=root.querySelector("#playoff-card-canvas")||document.getElementById("playoff-card-canvas");
+var status=root.querySelector(".card-status");
+if(!canvas)return;
+root.querySelectorAll(".card-btn").forEach(function(btn){
+btn.onclick=function(){
+var kind=btn.getAttribute("data-card"),i=+btn.getAttribute("data-i");
+drawCard(canvas,D,kind,i);
+canvas.hidden=false;
+var fileName=((D.key||"playoff")+"-"+(kind==="game"?"matchup":"odds")+"-"+(i+1)+".png");
+if(canvas.toBlob&&navigator.share&&navigator.canShare){
+canvas.toBlob(function(blob){
+var file=new File([blob],fileName,{type:"image/png"});
+if(navigator.canShare({files:[file]})){
+navigator.share({files:[file],title:D.league||"Playoff card"}).catch(function(){downloadCard(canvas,fileName)});
+}else downloadCard(canvas,fileName);
+},"image/png");
+}else downloadCard(canvas,fileName);
+if(status)status.textContent="Card ready. If it did not download, use the image below.";
+}})}
 window.buildPlayoffs=function(D){
 if(!D)return "";
-return historySection(D.history)+pastSection(D.past)+seedSection(D.past)+outlookSection(D.outlook);
+return previewSection(D.preview,D.league)+cardsSection(D)+historySection(D.history)+pastSection(D.past)+seedSection(D.past)+outlookSection(D.outlook)+starsSection(D.stars)+blunderSection(D.blunders);
 };
 })();

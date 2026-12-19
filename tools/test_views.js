@@ -287,4 +287,50 @@ if (!champHtml.includes("2025 Week 17 · Championship")) fail("phone upset is mi
 if (!champHtml.includes("including the championship and placement games")) fail("upset caption still says winners bracket only");
 if (champHtml.includes("Winners-bracket games only")) fail("playoff record caption still says winners-bracket only");
 if (champHtml.includes("(you)") || champHtml.includes("kfelder")) fail("past champions highlighted Kyle");
+const feat = playoffs.buildPlayoffs({
+  key: "best", league: "Best League",
+  preview: {
+    started: true, week: 15, round: 1, live: true, note: "Week 15 is under way. Scores are points so far.",
+    odds_note: "Championship odds are the same percentages as Power Rankings.",
+    games: [{
+      round: "Round 1", week: 15, live: true, decided: false, title_path: true,
+      a: { rid: 10, name: "Super Omarion Bros", pts: 41, title: 20.7, outlook: { week: 15, value: 0.96 },
+        starters: { starters: [{ name: "Chase Brown", pos: "RB", proj: 16.2, pts: 12.1 }] } },
+      b: { rid: 9, name: "Chuba Wubba Hubba", pts: 0, title: 9.8, outlook: { week: 15, value: 1.0 },
+        starters: { starters: [{ name: "Caleb Williams", pos: "QB", proj: 18.4, pts: 0 }] } },
+      h2h: { played: 1, wins_a: 1, wins_b: 0, ties: 0, note: "Playoff meetings: 1-0.", games: [{ season: "2024", week: 15, round: "Round 1", pts_a: 121.44, pts_b: 98.58 }] },
+      stake: { a_win: 34.1, a_loss: 0, b_win: 18.2, b_loss: 0 },
+    }],
+    byes: [{ rid: 2, name: "CeeDees Seattle Backs", title: 23.8 }],
+    unset: [],
+  },
+  odds: [{ rid: 2, name: "CeeDees Seattle Backs", title: 23.8 }],
+  stars: {
+    note: "Biggest starter scores in completed playoff games from 2022–2025, using Sleeper player points.",
+    games: [{ name: "Example Back", pos: "RB", team: "Cooked", season: "2024", week: 16, round: "Round 2", pts: 32.4 }],
+    title_runs: [{ season: "2025", team: "Hoosier Daddy", leaders: [{ name: "Example Back", pos: "RB", pts: 61.2 }] }],
+  },
+  blunders: {
+    note_past: "Playoff games a team lost, but would have won with its best legal lineup that week.",
+    note_current: "Points left on the bench in 2026 playoff games, Week 15 still in progress.",
+    past: [{ season: "2024", week: 16, round: "Round 2", team: "Cooked", opp: "Free Aaron", opp_pts: 110, actual: 101.2, opt: 118.4, gap: 17.2 }],
+    current: [{ season: "2026", week: 15, round: "Round 1", live: true, team: "Cooked", opp: "Free Aaron", actual: 24.7, opt: 30.1, left: 8.2, gap: 5.4 }],
+  },
+  history: { seasons: [], empty: true, teams: [], pairs: [] },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
+});
+if (!feat.includes("Matchup previews") || !feat.includes("Playoff stars") || !feat.includes("Bench blunders") || !feat.includes("Shareable playoff cards")) fail("new playoff sections missing");
+if (!feat.includes("If Super Omarion Bros wins") || !feat.includes("34.1%") || !feat.includes("18.2%")) fail("title-odds stakes missing");
+if (!feat.includes("Bye this round") || !feat.includes("CeeDees Seattle Backs")) fail("bye teams missing");
+if (!feat.includes("Chase Brown") || !feat.includes("Super Omarion Bros is 1-0 against Chuba Wubba Hubba")) fail("preview starters or head-to-head missing");
+if (!feat.includes("32.40") || !feat.includes("Title-run leaders")) fail("playoff stars missing");
+if (!feat.includes("Would have won with the best lineup") || !feat.includes("Week 15 still in progress") || !feat.includes("in progress")) fail("bench blunders missing or unlabeled");
+if (!feat.includes("Card: Super Omarion Bros vs Chuba Wubba Hubba") || !feat.includes("Odds: CeeDees Seattle Backs")) fail("share card buttons missing");
+if (feat.includes("(you)") || feat.includes("kfelder") || feat.includes('class="you"')) fail("new playoff sections highlighted Kyle");
+if (feat.includes("Final standing")) fail("playoff view restored Final standing");
+const soon = playoffs.buildPlayoffs({
+  preview: { started: false, note: "The playoffs have not started. Round 1 begins in Week 15.", games: [], byes: [], unset: [] },
+  history: { seasons: [], empty: true, teams: [], pairs: [] },
+});
+if (!soon.includes("have not started")) fail("preseason preview did not say the round has not started");
 console.log("views ok: stake, trend, swap, all-play, bench, clinch, playoffs");

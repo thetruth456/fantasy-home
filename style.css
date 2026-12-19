@@ -137,6 +137,15 @@ table.h2h-games td.result{margin-top:2px}}
 .playoff-past .past-desk,.playoff-seeds .past-desk{display:none}
 .playoff-past .past-phone,.playoff-seeds .past-phone{display:block}
 }
+.playoff-preview .preview-game{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 12px}
+.playoff-preview .preview-line,.playoff-preview .preview-h2h{margin:4px 0;line-height:1.4;overflow-wrap:normal;word-break:normal}
+.playoff-preview .k{color:var(--mut);font-weight:700}
+.playoff-preview .preview-h2h{padding-left:18px}
+.playoff-stars td.nm,.playoff-blunders td.nm,.playoff-stars td,.playoff-blunders td{white-space:normal;overflow-wrap:normal;word-break:normal}
+.card-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+.card-btn{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--acc);background:#fff;color:var(--acc-text);border-radius:8px;padding:6px 10px;cursor:pointer}
+.card-canvas{display:block;width:min(360px,100%);height:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+.card-canvas[hidden]{display:none}
 @media print{.ctl{display:none}.scroll{overflow:visible}.site{position:static}}
 
 /* refresh button */
