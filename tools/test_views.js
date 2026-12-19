@@ -260,13 +260,21 @@ const champHtml = playoffs.buildPlayoffs({
     note: "Champion, runner-up, and 3rd place from each earlier season.",
     seasons: [{ season: "2025", champion: { name: "THE Independent Variable", seed: 1, current: true }, runner_up: { name: "Hoosier Daddy", seed: 6, current: true }, third: { name: "Super Omarion Bros", seed: 2, current: true },
       games: [{ round: "Championship", week: 17, upset: true, winner: { name: "THE Independent Variable", seed: 1 }, loser: { name: "Hoosier Daddy", seed: 6 } }] }],
-    managers: [{ name: "THE Independent Variable", wins: 3, losses: 0, titles: 1, finals: 1 }],
+    managers: [
+      { name: "THE Independent Variable", wins: 3, losses: 0, titles: 1, finals: 1 },
+      { name: "Quiet Team", wins: 0, losses: 0, titles: 0, finals: 0 },
+      { name: "Also Quiet", wins: 0, losses: 0, titles: 0, finals: 0 },
+    ],
   },
   outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
 });
 if (!champHtml.includes("Past champions and playoff finishes") || !champHtml.includes("Seed history")) fail("past champions or seed history missing");
 if (!champHtml.includes("THE Independent Variable") || !champHtml.includes("6 seed")) fail("2025 champion or 6-seed finalist missing");
 if (!champHtml.includes("3-0")) fail("manager playoff record missing");
+if (!champHtml.includes("3-0 · 1 title · 1 final")) fail("phone playoff record is not one compact line");
+if (!champHtml.includes("2 teams have no past playoff games") || !champHtml.includes("Quiet Team") || !champHtml.includes("Also Quiet")) fail("phone playoff record did not collapse teams with no games");
+if (!champHtml.includes('class="past-when">2025') || !champHtml.includes('class="k">Champion</span>')) fail("phone champions are not compact labeled rows");
+if (!champHtml.includes("2025 Week 17 · Championship")) fail("phone upset is missing the compact when line");
 if (!champHtml.includes("including the championship and placement games")) fail("upset caption still says winners bracket only");
 if (champHtml.includes("Winners-bracket games only")) fail("playoff record caption still says winners-bracket only");
 if (champHtml.includes("(you)") || champHtml.includes("kfelder")) fail("past champions highlighted Kyle");

@@ -115,23 +115,43 @@ if(side.seed)name+=' <span class="seed">'+esc(seedText(side.seed))+"</span>";
 if(side.current===false)name+=' <span class="seed">not in the league now</span>';
 return name}
 
+function countWord(n,one,many){return n+" "+(n===1?one:many)}
+function recordLine(m){return m.wins+"-"+m.losses+" · "+countWord(m.titles,"title","titles")+" · "+countWord(m.finals,"final","finals")}
+function pastLine(label,value){return '<div class="past-line"><span class="k">'+esc(label)+"</span> "+value+"</div>"}
+
 function pastSection(P){
 if(!P)return "";
 var h='<section class="playoff-past"><h2>Past champions and playoff finishes</h2><p class="cap">'+esc(P.note||"")+"</p>";
 if(P.empty||!(P.seasons||[]).length){
 h+="</section>";
 return h}
-h+='<div class="scroll"><table class="past-finish"><thead><tr><th>Season</th><th>Champion</th><th>Runner-up</th><th>3rd place</th></tr></thead><tbody>';
+h+='<div class="scroll past-desk"><table class="past-finish"><thead><tr><th>Season</th><th>Champion</th><th>Runner-up</th><th>3rd place</th></tr></thead><tbody>';
 (P.seasons||[]).forEach(function(s){
-h+="<tr><td data-k=\"Season\">"+esc(s.season)+"</td><td data-k=\"Champion\">"+who(s.champion)+"</td><td data-k=\"Runner-up\">"+who(s.runner_up)+"</td><td data-k=\"3rd place\">"+who(s.third)+"</td></tr>";
+h+="<tr><td>"+esc(s.season)+"</td><td>"+who(s.champion)+"</td><td>"+who(s.runner_up)+"</td><td>"+who(s.third)+"</td></tr>";
 });
-h+="</tbody></table></div>";
+h+='</tbody></table></div><div class="past-phone">';
+(P.seasons||[]).forEach(function(s){
+h+='<div class="past-item"><div class="past-when">'+esc(s.season)+"</div>";
+h+=pastLine("Champion",who(s.champion))+pastLine("Runner-up",who(s.runner_up))+pastLine("3rd place",who(s.third));
+h+="</div>";
+});
+h+="</div>";
 h+='<h3 class="subh">Playoff record</h3><p class="cap">Playoff games, including the championship and the 3rd-place and 5th-place games. Managers are matched across seasons.</p>';
-h+='<div class="scroll"><table class="past-record"><thead><tr><th>Team</th><th>Playoff record</th><th>Titles</th><th>Finals</th></tr></thead><tbody>';
+h+='<div class="scroll past-desk"><table class="past-record"><thead><tr><th>Team</th><th>Playoff record</th><th>Titles</th><th>Finals</th></tr></thead><tbody>';
 (P.managers||[]).forEach(function(m){
-h+="<tr><td class=\"nm\" data-k=\"Team\">"+esc(m.name)+"</td><td data-k=\"Playoff record\">"+m.wins+"-"+m.losses+"</td><td data-k=\"Titles\">"+m.titles+"</td><td data-k=\"Finals\">"+m.finals+"</td></tr>";
+h+="<tr><td class=\"nm\">"+esc(m.name)+"</td><td>"+m.wins+"-"+m.losses+"</td><td>"+m.titles+"</td><td>"+m.finals+"</td></tr>";
 });
-h+="</tbody></table></div></section>";
+h+='</tbody></table></div><div class="past-phone">';
+var played=[],idle=[];
+(P.managers||[]).forEach(function(m){(m.wins||m.losses?played:idle).push(m)});
+var shown=idle.length>1?played:(P.managers||[]);
+shown.forEach(function(m){
+h+='<div class="past-item"><div class="past-name">'+esc(m.name)+'</div><div class="past-line">'+esc(recordLine(m))+"</div></div>";
+});
+if(idle.length>1){
+h+='<details class="h2h-none"><summary>'+idle.length+" teams have no past playoff games</summary><p>"+idle.map(function(m){return esc(m.name)}).join(", ")+"</p></details>";
+}
+h+="</div></section>";
 return h}
 
 function seedSection(P){
@@ -151,23 +171,35 @@ var cap="Seeds are the regular-season order that year.";
 if(bits.length)cap+=" Champions were "+bits.join(", ").replace(/, ([^,]*)$/, " and $1")+".";
 var finals=(P.seasons||[]).filter(function(s){return s.runner_up&&s.runner_up.seed});
 h+='<p class="cap">'+esc(cap)+"</p>";
-h+='<div class="scroll"><table class="past-finish"><thead><tr><th>Season</th><th>Champion seed</th><th>Runner-up seed</th><th>Final</th></tr></thead><tbody>';
+h+='<div class="scroll past-desk"><table class="past-finish"><thead><tr><th>Season</th><th>Champion seed</th><th>Runner-up seed</th><th>Final</th></tr></thead><tbody>';
 (P.seasons||[]).forEach(function(s){
 var c=s.champion||{},r=s.runner_up||{};
-h+="<tr><td data-k=\"Season\">"+esc(s.season)+"</td><td data-k=\"Champion seed\">"+esc(c.seed?seedText(c.seed):"\u2014")+"</td><td data-k=\"Runner-up seed\">"+esc(r.seed?seedText(r.seed):"\u2014")+"</td><td data-k=\"Final\">"+esc(c.name||"")+" beat "+esc(r.name||"")+"</td></tr>";
+h+="<tr><td>"+esc(s.season)+"</td><td>"+esc(c.seed?seedText(c.seed):"\u2014")+"</td><td>"+esc(r.seed?seedText(r.seed):"\u2014")+"</td><td>"+esc(c.name||"")+" beat "+esc(r.name||"")+"</td></tr>";
 });
-h+="</tbody></table></div>";
+h+='</tbody></table></div><div class="past-phone">';
+(P.seasons||[]).forEach(function(s){
+var c=s.champion||{},r=s.runner_up||{};
+h+='<div class="past-item"><div class="past-when">'+esc(s.season)+"</div>";
+h+=pastLine("Champion seed",esc(c.seed?seedText(c.seed):"\u2014"))+pastLine("Runner-up seed",esc(r.seed?seedText(r.seed):"\u2014"));
+h+=pastLine("Final",esc(c.name||"")+" beat "+esc(r.name||""))+"</div>";
+});
+h+="</div>";
 var upsets=[];
 (P.seasons||[]).forEach(function(s){(s.games||[]).forEach(function(g){if(g.upset)upsets.push({season:s.season,g:g})})});
 h+='<h3 class="subh">Upsets</h3><p class="cap">An upset is a lower seed beating a higher seed in a playoff game, including the championship and placement games.</p>';
 if(!upsets.length)h+='<p class="cap">No lower seed beat a higher seed in these playoffs.</p>';
 else{
-h+='<div class="scroll"><table class="past-upset"><thead><tr><th>When</th><th>Round</th><th>Result</th></tr></thead><tbody>';
+h+='<div class="scroll past-desk"><table class="past-upset"><thead><tr><th>When</th><th>Round</th><th>Result</th></tr></thead><tbody>';
 upsets.forEach(function(u){
 var g=u.g;
-h+="<tr><td data-k=\"When\">"+esc(u.season)+" Week "+esc(g.week)+"</td><td data-k=\"Round\">"+esc(g.round)+'</td><td class="result" data-k=\"Result\"><b>'+esc(g.winner.name)+"</b> ("+esc(seedText(g.winner.seed))+") beat "+esc(g.loser.name)+" ("+esc(seedText(g.loser.seed))+")</td></tr>";
+h+="<tr><td>"+esc(u.season)+" Week "+esc(g.week)+"</td><td>"+esc(g.round)+'</td><td class="result"><b>'+esc(g.winner.name)+"</b> ("+esc(seedText(g.winner.seed))+") beat "+esc(g.loser.name)+" ("+esc(seedText(g.loser.seed))+")</td></tr>";
 });
-h+="</tbody></table></div>"}
+h+='</tbody></table></div><div class="past-phone">';
+upsets.forEach(function(u){
+var g=u.g;
+h+='<div class="past-item"><div class="past-when">'+esc(u.season)+" Week "+esc(g.week)+" · "+esc(g.round)+'</div><div class="past-result"><b>'+esc(g.winner.name)+"</b> ("+esc(seedText(g.winner.seed))+") beat "+esc(g.loser.name)+" ("+esc(seedText(g.loser.seed))+")</div></div>";
+});
+h+="</div>"}
 h+="</section>";
 return h}
 
