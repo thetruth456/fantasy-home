@@ -1,7 +1,8 @@
 /* Refresh on the Power Rankings and Luck tabs. Dispatches .github/workflows/rankings.yml,
-   which reruns tools/power.py and tools/podcast.py for all four leagues and commits the eight
-   public snapshots. The GitHub token is the same localStorage key as Refresh everything (fh_gh_token).
-   It is never written into the repo. These tabs do not need the weekly-report password. */
+   which reruns tools/power.py, tools/podcast.py, and tools/playoffs.py for all four leagues
+   and commits the public snapshots. The GitHub token is the same localStorage key as Refresh
+   everything (fh_gh_token). It is never written into the repo. These tabs do not need the
+   weekly-report password. */
 (function(){
 var REPO="thetruth456/fantasy-home",WORKFLOW="rankings.yml",REF="main",TOKEN_KEY="fh_gh_token";
 var KEYS=["best","zbt","oops","spacex"];
@@ -39,7 +40,7 @@ var lbl=btns[i].querySelector(".lbl");if(lbl)lbl.textContent=on?"Refreshing\u202
 function openPanel(m){if(!panel)return;msg.textContent=m||"";panel.hidden=false;try{input.focus()}catch(e){}}
 function closePanel(){if(panel)panel.hidden=true}
 function asof(bucket,key){var B=window[bucket];return (B&&B[key]&&B[key].asof)||""}
-function parseSnap(text,kind,key){var mark=(kind==="power"?"window.POWER":"window.PODCAST")+"["+JSON.stringify(key)+"]=";
+function parseSnap(text,kind,key){var mark=(kind==="power"?"window.POWER":kind==="playoff"?"window.PLAYOFFS":"window.PODCAST")+"["+JSON.stringify(key)+"]=";
 var i=text.indexOf(mark);if(i<0)throw new Error("unexpected data file");
 var j=text.indexOf("{",i);if(j<0)throw new Error("unexpected data file");
 return JSON.parse(text.slice(j,text.lastIndexOf("}")+1))}
@@ -50,9 +51,12 @@ return fetch(file+"?v="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok
 .then(function(x){return{key:key,kind:kind,data:parseSnap(x.text,kind,key),api:x.api}})}
 function loadAll(){var jobs=[];KEYS.forEach(function(k){
 jobs.push(loadFile(k+"-power-data.js","power",k));
-jobs.push(loadFile(k+"-podcast-data.js","podcast",k))});return Promise.all(jobs)}
+jobs.push(loadFile(k+"-podcast-data.js","podcast",k));
+jobs.push(loadFile(k+"-playoff-data.js","playoff",k))});return Promise.all(jobs)}
 function redraw(key){var P=window.POWER&&window.POWER[key],pbox=document.getElementById(key+"-power");
-if(pbox&&window.buildPower&&P)pbox.innerHTML=window.buildPower(P);
+if(pbox&&window.buildPower&&P){var html=window.buildPower(P),PO=window.PLAYOFFS&&window.PLAYOFFS[key];
+if(window.buildPlayoffs)html+=PO?window.buildPlayoffs(PO):'<p class="cap">Playoff history and outlook data is missing.</p>';
+pbox.innerHTML=html}
 var D=window.PODCAST&&window.PODCAST[key],box=document.getElementById(key+"-podcast");
 if(box&&window.buildPodcast&&D)box.innerHTML=window.buildPodcast(D)}
 function rankRefresh(){
@@ -60,7 +64,7 @@ if(running)return;
 if(!tok()){openPanel("");return}
 closePanel();running=true;busy(true);setStatus("Asking GitHub to refresh power rankings and luck\u2026","busy");
 var t0=Date.now(),secs=function(){return " ("+Math.round((Date.now()-t0)/1000)+"s)"};
-var base={};KEYS.forEach(function(k){base[k]={power:asof("POWER",k),podcast:asof("PODCAST",k)}});
+var base={};KEYS.forEach(function(k){base[k]={power:asof("POWER",k),podcast:asof("PODCAST",k),playoff:asof("PLAYOFFS",k)}});
 var baseId=0;
 gh("/repos/"+REPO+"/actions/workflows/"+WORKFLOW+"/runs?event=workflow_dispatch&per_page=1").then(function(r){return ok(r,"the workflow")}).then(function(r){return r.json()})
 .then(function(j){baseId=(j.workflow_runs&&j.workflow_runs[0]&&j.workflow_runs[0].id)||0})
@@ -78,9 +82,9 @@ return run})}
 return poll()})
 .then(function(){setStatus("Loading the new snapshots\u2026","busy");return loadAll()})
 .then(function(rows){var latest="",allApi=true;
-rows.forEach(function(x){if(!x.api)allApi=false;var B=x.kind==="power"?"POWER":"PODCAST";window[B]=window[B]||{};window[B][x.key]=x.data;if((x.data.asof||"")>latest)latest=x.data.asof});
+rows.forEach(function(x){if(!x.api)allApi=false;var B=x.kind==="power"?"POWER":x.kind==="playoff"?"PLAYOFFS":"PODCAST";window[B]=window[B]||{};window[B][x.key]=x.data;if((x.data.asof||"")>latest)latest=x.data.asof});
 KEYS.forEach(redraw);
-var stale=KEYS.every(function(k){return (window.POWER[k].asof||"")<=base[k].power&&(window.PODCAST[k].asof||"")<=base[k].podcast});
+var stale=KEYS.every(function(k){return (window.POWER[k].asof||"")<=base[k].power&&(window.PODCAST[k].asof||"")<=base[k].podcast&&(!window.PLAYOFFS||!window.PLAYOFFS[k]||(window.PLAYOFFS[k].asof||"")<=(base[k].playoff||""))});
 var note=stale?(allApi?" (nothing newer was committed)":" (this page has not picked up the new files yet; reload in a minute)"):"";
 setStatus("Power rankings and luck refreshed, data as of "+(latest?ptFmt(new Date(latest)):ptNow())+note,"ok")})
 .catch(function(e){var m=(e&&e.message)||"network error";

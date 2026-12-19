@@ -15,7 +15,8 @@ function load(file) {
 
 const power = load("power.js");
 const luck = load("podcast.js");
-["power.js", "podcast.js"].forEach(function (f) {
+const playoffs = load("playoffs.js");
+["power.js", "podcast.js", "playoffs.js"].forEach(function (f) {
   const src = fs.readFileSync(path.join(root, f), "utf8");
   if (src.includes("kfelder")) fail(f + " names Kyle");
 });
@@ -185,4 +186,42 @@ if (done.indexOf("W15*") < 0) fail("championship series did not extend into the 
 if (!done.includes("The regular season is over, so the standing is final.")) fail("playoff picture is not marked final");
 if (!done.includes("Eliminated")) fail("eliminated team missing");
 if (done.includes("(you)") || done.includes("kfelder") || done.includes('class="you"')) fail("final snapshot highlighted Kyle");
-console.log("views ok: stake, trend, swap, all-play, bench, clinch");
+
+const hist = playoffs.buildPlayoffs({
+  history: {
+    seasons: ["2025", "2024"],
+    empty: false,
+    note: "Winners-bracket playoff games from 2024–2025, matched by Sleeper user id. Names are the current teams.",
+    teams: [{ rid: 1, name: "Free Aaron" }, { rid: 2, name: "Cooked" }],
+    pairs: [{
+      uid_a: "a", uid_b: "b", rid_a: 1, rid_b: 2, name_a: "Free Aaron", name_b: "Cooked",
+      wins_a: 1, wins_b: 1, ties: 0,
+      games: [
+        { season: "2024", week: 15, round: "Round 1", pts_a: 101.25, pts_b: 99 },
+        { season: "2025", week: 17, round: "Championship", pts_a: 110, pts_b: 120.5 },
+      ],
+    }],
+  },
+  outlook: {
+    weeks: [15, 16, 17], used: "starters", baseline_weeks: [1, 14],
+    note: "Playoff SOS is Weeks 15-17 opponent fantasy points allowed to that position, divided by the league average of the same number. Above 1.00 is easier. Each team number averages the current starters.",
+    teams: [
+      { rid: 1, name: "Free Aaron", weeks: { "15": 1.12, "16": 0.91, "17": 1.04 }, overall: 1.02 },
+      { rid: 2, name: "Cooked", weeks: { "15": 0.88, "16": 0.95, "17": 1.2 }, overall: 1.01 },
+    ],
+  },
+});
+if (!hist.includes("Head-to-head playoff history") || !hist.includes("Playoff schedule outlook")) fail("playoff sections missing");
+if (!hist.includes("Seasons covered: 2024–2025")) fail("covered seasons missing");
+if (!hist.includes("1-1") || !hist.includes("2025 Week 17 Championship")) fail("playoff record or game missing");
+if (!hist.includes("101.25") || !hist.includes("120.50")) fail("playoff scores missing");
+if (!hist.includes("1.12") || !hist.includes("Averaged over current starters")) fail("team playoff SOS missing");
+if (hist.includes("(you)") || hist.includes("kfelder") || hist.includes('class="you"')) fail("playoff view highlighted Kyle");
+const emptyHist = playoffs.buildPlayoffs({
+  history: { seasons: [], empty: true, note: "This league has no previous season on Sleeper, so there is no playoff history yet.", teams: [], pairs: [] },
+  outlook: { weeks: [15, 16, 17], used: "starters", teams: [{ rid: 1, name: "Free Aaron", weeks: {}, overall: null }] },
+});
+if (!emptyHist.includes("no previous season")) fail("empty history was not stated");
+if (emptyHist.includes("Nothing earlier is on Sleeper")) fail("empty history repeated itself");
+if (emptyHist.includes("1-0") || emptyHist.includes("Championship")) fail("empty history invented a game");
+console.log("views ok: stake, trend, swap, all-play, bench, clinch, playoffs");

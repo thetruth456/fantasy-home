@@ -31,7 +31,7 @@ NOW = dt.datetime(2026, 11, 8, 18, 0, tzinfo=dt.timezone.utc)
 
 def _tracked():
     out = []
-    for pat in ("*-report.js", "*-power-data.js", "*-podcast-data.js"):
+    for pat in ("*-report.js", "*-power-data.js", "*-podcast-data.js", "*-playoff-data.js"):
         out += sorted(ROOT.glob(pat))
     for rel in ("tools/lock.json", "tools/power_cal.json", "tools/overrides.json", "tools/leagues.py"):
         out.append(ROOT / rel)
@@ -1626,6 +1626,7 @@ class GameDayWindow(unittest.TestCase):
         self.assertIn("No data change, nothing to commit.", cycle)
         self.assertIn("python3 tools/seal.py verify", cycle)
         self.assertLess(cycle.find("python3 tools/podcast.py --league all"), cycle.find("python3 tools/power.py --league all"))
+        self.assertLess(cycle.find("python3 tools/power.py --league all"), cycle.find("python3 tools/playoffs.py --league all"))
         self.assertIn("export FORCE=false", cycle)
         self.assertNotIn("FH_REPORT_PASSWORD", cycle)
         workflow = (ROOT / ".github/workflows/gameday-loop.yml").read_text()
@@ -1748,20 +1749,23 @@ class RankingsRefresh(unittest.TestCase):
         self.assertEqual(leagues.FROZEN["best"]["tau0"], 4.6)
         self.assertEqual(leagues.FROZEN["best"]["injuries"], "oct31")
 
-    def test_rankings_workflow_commits_only_the_eight_snapshots(self):
+    def test_rankings_workflow_commits_only_the_public_snapshots(self):
         text = (ROOT / ".github/workflows/rankings.yml").read_text()
         self.assertIn("workflow_dispatch:", text)
         self.assertNotIn("schedule:", text)
         self.assertIn("python tools/podcast.py --league all\n", text)
         self.assertIn("python tools/power.py --league all\n", text)
+        self.assertIn("python tools/playoffs.py --league all\n", text)
         self.assertNotIn("python tools/update.py", text)
         self.assertNotIn("python tools/seal.py", text)
         self.assertNotIn("FH_REPORT_PASSWORD", text)
         self.assertNotIn("FH_POWER_TAU0", text)
         for name in ("best-league-report.js", "zbt-report.js", "oopsilons-report.js", "spacex-report.js", "tools/lock.json"):
             self.assertNotIn(name, text)
-        for name in ("best-power-data.js", "best-podcast-data.js", "zbt-power-data.js", "zbt-podcast-data.js",
-                      "oops-power-data.js", "oops-podcast-data.js", "spacex-power-data.js", "spacex-podcast-data.js"):
+        for name in ("best-power-data.js", "best-podcast-data.js", "best-playoff-data.js",
+                      "zbt-power-data.js", "zbt-podcast-data.js", "zbt-playoff-data.js",
+                      "oops-power-data.js", "oops-podcast-data.js", "oops-playoff-data.js",
+                      "spacex-power-data.js", "spacex-podcast-data.js", "spacex-playoff-data.js"):
             self.assertIn(name, text)
         self.assertIn("git push", text)
         self.assertIn("grep -vxE", text)
@@ -1777,7 +1781,9 @@ class RankingsRefresh(unittest.TestCase):
         self.assertIn("fetch-depth: 0", text)
         self.assertIn("python tools/podcast.py --league all\n", text)
         self.assertIn("python tools/power.py --league all\n", text)
+        self.assertIn("python tools/playoffs.py --league all\n", text)
         self.assertLess(text.find("python tools/podcast.py --league all"), text.find("python tools/power.py --league all"))
+        self.assertLess(text.find("python tools/power.py --league all"), text.find("python tools/playoffs.py --league all"))
         self.assertIn("steps.update.outputs.rankings == 'true'", text)
         self.assertIn("steps.rankings.outcome == 'success'", text)
         self.assertIn("FH_REPORT_PASSWORD: ${{ secrets.FH_REPORT_PASSWORD }}", text)
@@ -1802,7 +1808,9 @@ class RankingsRefresh(unittest.TestCase):
         for fn in ("index.html", "best-league.html", "zbt.html", "oopsilons.html", "spacex-ff.html"):
             text = (ROOT / fn).read_text()
             self.assertIn('<script src="refresh-rank.js"></script>', text)
-            self.assertLess(text.find('src="power.js"'), text.find('src="refresh-rank.js"'))
+            self.assertIn('<script src="playoffs.js"></script>', text)
+            self.assertLess(text.find('src="power.js"'), text.find('src="playoffs.js"'))
+            self.assertLess(text.find('src="playoffs.js"'), text.find('src="refresh-rank.js"'))
             self.assertLess(text.find('data-v="power"'), text.find('data-v="podcast"'))
             self.assertLess(text.find('data-v="podcast"'), text.find('data-v="report"'))
 

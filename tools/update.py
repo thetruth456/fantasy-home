@@ -133,10 +133,10 @@ REPORT_FILES = (
     "spacex-report.js",
 )
 RANK_FILES = (
-    "best-power-data.js", "best-podcast-data.js",
-    "zbt-power-data.js", "zbt-podcast-data.js",
-    "oops-power-data.js", "oops-podcast-data.js",
-    "spacex-power-data.js", "spacex-podcast-data.js",
+    "best-power-data.js", "best-podcast-data.js", "best-playoff-data.js",
+    "zbt-power-data.js", "zbt-podcast-data.js", "zbt-playoff-data.js",
+    "oops-power-data.js", "oops-podcast-data.js", "oops-playoff-data.js",
+    "spacex-power-data.js", "spacex-podcast-data.js", "spacex-playoff-data.js",
 )
 
 
