@@ -229,15 +229,68 @@ def known_sides(game, decided, raw_by_m):
     return sides[0], sides[1]
 
 
-def decided_from_bracket(raw):
+def matchup_points_map(matchups):
+    pts = {}
+    for m in matchups or []:
+        rid = m.get("roster_id")
+        if rid is None:
+            continue
+        try:
+            pts[int(rid)] = scored_points(m)
+        except (TypeError, ValueError):
+            continue
+    return pts
+
+
+def winner_from_scores(sides, pts):
+    """Higher final score wins. A tie or a missing score stays undecided."""
+    if not sides or not pts:
+        return None
+    a, b = sides
+    if a not in pts or b not in pts:
+        return None
+    if pts[a] > pts[b]:
+        return a
+    if pts[b] > pts[a]:
+        return b
+    return None
+
+
+def decided_winners(raw, matchups_by_week, pstart, week_is_final):
+    """Winners-bracket results, preferring Sleeper's recorded winner.
+
+    When Sleeper has not filled `w` yet, a finished NFL week can still name the
+    winner from that week's final scores. Later-round sides, including placement
+    games fed by losers, then resolve from those results.
+    """
     decided = {}
-    for g in raw or []:
+    raw_by_m = {g["m"]: g for g in raw or []}
+    games = sorted(raw or [], key=lambda g: (int(g.get("r") or 0), int(g.get("m") or 0)))
+    for g in games:
+        recorded = None
         if g.get("w") not in (None, ""):
             try:
-                decided[g["m"]] = int(g["w"])
+                recorded = int(g["w"])
             except (TypeError, ValueError):
-                pass
+                recorded = None
+        if recorded is not None:
+            decided[g["m"]] = recorded
+            continue
+        week = int(pstart) + int(g.get("r") or 1) - 1
+        if not week_is_final(week):
+            continue
+        sides = known_sides(g, decided, raw_by_m)
+        winner = winner_from_scores(sides, matchup_points_map((matchups_by_week or {}).get(week)))
+        if winner is not None:
+            decided[g["m"]] = winner
     return decided
+
+
+def week_flag(fn, season, week, default=False):
+    try:
+        return bool(fn(season, week))
+    except Exception:  # noqa: BLE001
+        return default
 
 
 def compute_title_stakes(lg, L, teams, shared, power_snap, raw, pstart, end, week):
@@ -382,22 +435,31 @@ def build_preview(lg, L, teams, shared, history_pairs, outlook_teams, power_snap
         preview["note"] = "The championship is decided. %s won the title." % names.get(winner, "The winner")
         preview["complete"] = True
     play_week = min(max(week_now, pstart), end)
-    try:
-        live = not S.week_final(str(L.get("season") or shared["season"]), play_week)
-    except Exception:  # noqa: BLE001
-        live = True
-    preview["live"] = live and not champ
+    season = str(L.get("season") or shared["season"])
+    week_done = week_flag(S.week_final, season, play_week)
+    week_open = week_flag(S.week_started, season, play_week)
+    preview["live"] = week_open and not week_done and not champ
     preview["week"] = play_week
-    matchups = S.get_json(S.SLEEPER + "/v1/league/%s/matchups/%s" % (lg["id"], play_week)) or []
+    matchups_by_week = {}
+    for w in range(pstart, play_week + 1):
+        matchups_by_week[w] = S.get_json(S.SLEEPER + "/v1/league/%s/matchups/%s" % (lg["id"], w)) or []
+    matchups = matchups_by_week.get(play_week) or []
     by_rid = {m.get("roster_id"): m for m in matchups}
     proj_by_id = {}
     try:
-        for e in S.sleeper_projections(str(L.get("season") or shared["season"]), play_week, "regular"):
+        for e in S.sleeper_projections(season, play_week, "regular"):
             if e.get("player_id"):
                 proj_by_id[str(e["player_id"])] = e
     except Exception as e:  # noqa: BLE001
         S.log("WARNING: playoff preview projections unavailable (%s)" % e)
-    decided = decided_from_bracket(raw)
+    final_cache = {}
+
+    def week_is_final(week):
+        if week not in final_cache:
+            final_cache[week] = week_flag(S.week_final, season, week)
+        return final_cache[week]
+
+    decided = decided_winners(raw, matchups_by_week, pstart, week_is_final)
     raw_by_m = {g["m"]: g for g in raw}
     stake_by_m = {g["m"]: g for g in (stakes or {}).get("games") or []}
     pairs = pair_lookup(history_pairs)
@@ -412,13 +474,14 @@ def build_preview(lg, L, teams, shared, history_pairs, outlook_teams, power_snap
         playing.update((a, b))
         ma, mb = by_rid.get(a) or {}, by_rid.get(b) or {}
         stake = stake_by_m.get(g["m"]) or {}
+        winner = decided.get(g["m"])
         game = dict(
             m=g["m"],
             round=label,
             week=play_week,
-            live=preview["live"] and g.get("w") in (None, ""),
-            decided=g.get("w") not in (None, ""),
-            winner=int(g["w"]) if g.get("w") not in (None, "") else None,
+            live=preview["live"] and winner is None,
+            decided=winner is not None,
+            winner=winner,
             title_path=not g.get("p") or g.get("p") == 1,
             a=dict(
                 rid=a, name=names.get(a, "Team %s" % a),
@@ -676,6 +739,25 @@ def build_blunders(L, teams, shared, previous, current_by_uid):
                                         or "Team %s" % r["roster_id"]).strip()
         season = str(league.get("season") or "")
         weeks = {}
+        matchups_by_week = {}
+        final_cache = {}
+        started_cache = {}
+
+        def week_is_final(week):
+            if week not in final_cache:
+                final_cache[week] = week_flag(S.week_final, season, week)
+            return final_cache[week]
+
+        def week_has_started(week):
+            if week not in started_cache:
+                started_cache[week] = week_flag(S.week_started, season, week)
+            return started_cache[week]
+
+        for g in raw:
+            week = p0 + int(g.get("r") or 1) - 1
+            if week not in matchups_by_week:
+                matchups_by_week[week] = S.get_json(S.SLEEPER + "/v1/league/%s/matchups/%s" % (lid, week)) or []
+        decided_map = decided_winners(raw, matchups_by_week, p0, week_is_final)
         out_past, out_cur, miss = [], [], []
         for g in raw:
             t1, t2 = g.get("t1"), g.get("t2")
@@ -683,14 +765,15 @@ def build_blunders(L, teams, shared, previous, current_by_uid):
                 continue
             week = p0 + int(g.get("r") or 1) - 1
             if week not in weeks:
-                weeks[week] = S.get_json(S.SLEEPER + "/v1/league/%s/matchups/%s" % (lid, week)) or []
+                weeks[week] = matchups_by_week.get(week) or []
             by_rid = {m.get("roster_id"): m for m in weeks[week]}
             ma, mb = by_rid.get(t1), by_rid.get(t2)
             if not ma or not mb:
                 continue
             rnd = "Championship" if g.get("p") == 1 else ("3rd place" if g.get("p") == 3 else ("5th place" if g.get("p") == 5 else "Round %s" % (g.get("r") or 1)))
-            decided = g.get("w") not in (None, "")
-            live = label_live and not decided
+            recorded = g.get("w") not in (None, "")
+            decided = recorded or g.get("m") in decided_map
+            live = label_live and week_has_started(week) and not week_is_final(week) and not decided
             if completed_only and not decided:
                 # still record current bench points below
                 pass
@@ -785,10 +868,10 @@ def build_blunders(L, teams, shared, previous, current_by_uid):
     current_rows.sort(key=lambda r: (-r["gap"], r["team"].lower()))
     missing_seasons = sorted({m["season"] for m in missing if m.get("season")})
     if playoffs_started and this_year_played:
-        live_any = any(r.get("live") for r in current_rows)
+        live_weeks = sorted({r["week"] for r in current_rows if r.get("live")})
         note_cur = "Points left on the bench in %s playoff games" % season_now
-        if live_any:
-            note_cur += ", Week %d still in progress" % week_now
+        if live_weeks:
+            note_cur += ", Week %d still in progress" % live_weeks[-1]
         note_cur += ". Best lineup uses this league's slots and flex rules."
     elif current_rows:
         wk = current_rows[0]["week"]

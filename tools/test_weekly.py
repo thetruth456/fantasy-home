@@ -1674,6 +1674,26 @@ class RankingsRefresh(unittest.TestCase):
         finally:
             sources.sleeper_scores = orig
 
+    def test_week_started_waits_for_an_actual_kickoff(self):
+        orig = sources.sleeper_scores
+        try:
+            sources.sleeper_scores = lambda season, week: []
+            self.assertFalse(sources.week_started("2026", 16))
+            sources.sleeper_scores = lambda season, week: [
+                {"status": "pre_game"}, {"status": "scheduled"},
+            ]
+            self.assertFalse(sources.week_started("2026", 16))
+            sources.sleeper_scores = lambda season, week: [
+                {"status": "pre_game"}, {"status": "in_game"},
+            ]
+            self.assertTrue(sources.week_started("2026", 16))
+            sources.sleeper_scores = lambda season, week: [
+                {"status": "complete", "metadata": {"is_over": True}},
+            ]
+            self.assertTrue(sources.week_started("2026", 15))
+        finally:
+            sources.sleeper_scores = orig
+
     def test_a_decided_week_does_not_wait_for_nfl_state(self):
         # last_scored_leg is 12 and /state/nfl has already flipped to week 14.
         # The old gate required state.week == last+1, so week 13 was dropped.

@@ -68,6 +68,28 @@ def week_final(season, week):
     return bool(g) and all(x.get("status") == "complete" or (x.get("metadata") or {}).get("is_over") for x in g)
 
 
+def week_started(season, week):
+    """True once any NFL game of that week has kicked off or finished.
+
+    Pregame rows and a missing scores feed do not count. /state/nfl is not
+    consulted: that week number can move on Monday night, before Thursday's
+    first game.
+    """
+    g = sleeper_scores(season, week)
+    if not g:
+        return False
+    for x in g:
+        md = x.get("metadata") or {}
+        status = x.get("status")
+        if status == "complete" or md.get("is_over"):
+            return True
+        if status in ("in_progress", "in_game") or md.get("is_in_progress"):
+            return True
+        if status not in (None, "", "pre_game", "scheduled"):
+            return True
+    return False
+
+
 def _week_games(schedule, week):
     w = int(week)
     return [g for g in schedule or [] if int(g.get("week") or 0) == w]
