@@ -898,6 +898,177 @@ class Playoffs(unittest.TestCase):
         self.assertAlmostEqual(got["opt"], 35)
         self.assertAlmostEqual(got["gap"], 12)
 
+    def _six_team_bracket(self, recorded=False):
+        raw = [
+            {"m": 1, "r": 1, "t1": 10, "t2": 9, "w": 9 if recorded else None, "l": 10 if recorded else None},
+            {"m": 2, "r": 1, "t1": 11, "t2": 6, "w": 11 if recorded else None, "l": 6 if recorded else None},
+            {"m": 3, "r": 2, "t1": 2, "t2": 9 if recorded else None, "t2_from": {"w": 1}},
+            {"m": 4, "r": 2, "t1": 4, "t2": 11 if recorded else None, "t2_from": {"w": 2}},
+            {"p": 5, "m": 5, "r": 2, "t1": 10 if recorded else None, "t2": 6 if recorded else None,
+             "t1_from": {"l": 1}, "t2_from": {"l": 2}},
+            {"p": 1, "m": 6, "r": 3, "t1_from": {"w": 3}, "t2_from": {"w": 4}},
+            {"p": 3, "m": 7, "r": 3, "t1_from": {"l": 3}, "t2_from": {"l": 4}},
+        ]
+        return raw
+
+    def test_round_two_pairings_come_from_final_scores_when_sleeper_winners_are_missing(self):
+        raw = self._six_team_bracket(recorded=False)
+        matchups = {15: [
+            dict(roster_id=10, points=95.88), dict(roster_id=9, points=117.94),
+            dict(roster_id=11, points=102.58), dict(roster_id=6, points=100.40),
+        ]}
+        decided = PF.decided_winners(raw, matchups, 15, lambda week: week == 15)
+        self.assertEqual(decided[1], 9)
+        self.assertEqual(decided[2], 11)
+        raw_by_m = {g["m"]: g for g in raw}
+        self.assertEqual(PF.known_sides(raw_by_m[3], decided, raw_by_m), (2, 9))
+        self.assertEqual(PF.known_sides(raw_by_m[4], decided, raw_by_m), (4, 11))
+        self.assertEqual(PF.known_sides(raw_by_m[5], decided, raw_by_m), (10, 6))
+
+    def test_sleeper_recorded_winner_beats_the_scoreboard(self):
+        raw = self._six_team_bracket(recorded=False)
+        raw[0]["w"] = 10
+        matchups = {15: [
+            dict(roster_id=10, points=95.88), dict(roster_id=9, points=117.94),
+            dict(roster_id=11, points=102.58), dict(roster_id=6, points=100.40),
+        ]}
+        decided = PF.decided_winners(raw, matchups, 15, lambda week: True)
+        self.assertEqual(decided[1], 10)
+        raw_by_m = {g["m"]: g for g in raw}
+        self.assertEqual(PF.known_sides(raw_by_m[3], decided, raw_by_m), (2, 10))
+        self.assertEqual(PF.known_sides(raw_by_m[5], decided, raw_by_m), (9, 6))
+
+    def test_unfinished_week_does_not_advance_the_bracket_from_partial_scores(self):
+        raw = self._six_team_bracket(recorded=False)
+        matchups = {15: [
+            dict(roster_id=10, points=40.0), dict(roster_id=9, points=12.0),
+            dict(roster_id=11, points=8.0), dict(roster_id=6, points=3.0),
+        ]}
+        decided = PF.decided_winners(raw, matchups, 15, lambda week: False)
+        self.assertEqual(decided, {})
+        raw_by_m = {g["m"]: g for g in raw}
+        self.assertIsNone(PF.known_sides(raw_by_m[3], decided, raw_by_m))
+        self.assertIsNone(PF.known_sides(raw_by_m[5], decided, raw_by_m))
+
+    def test_preview_fills_round_two_and_does_not_call_week_16_under_way_before_kickoff(self):
+        raw = self._six_team_bracket(recorded=False)
+        teams = [
+            dict(rid=2, name="CeeDees Seattle Backs"),
+            dict(rid=4, name="Hoosier Daddy"),
+            dict(rid=6, name="Cooked"),
+            dict(rid=9, name="Chuba Wubba Hubba"),
+            dict(rid=10, name="Super Omarion Bros"),
+            dict(rid=11, name="THE Independent Variable"),
+        ]
+        matchups = {
+            15: [
+                dict(roster_id=10, points=95.88, starters=[], players_points={}),
+                dict(roster_id=9, points=117.94, starters=[], players_points={}),
+                dict(roster_id=11, points=102.58, starters=[], players_points={}),
+                dict(roster_id=6, points=100.40, starters=[], players_points={}),
+            ],
+            16: [
+                dict(roster_id=2, points=0.0, starters=[], players_points={}),
+                dict(roster_id=9, points=0.0, starters=[], players_points={}),
+                dict(roster_id=4, points=0.0, starters=[], players_points={}),
+                dict(roster_id=11, points=0.0, starters=[], players_points={}),
+                dict(roster_id=10, points=0.0, starters=[], players_points={}),
+                dict(roster_id=6, points=0.0, starters=[], players_points={}),
+            ],
+        }
+
+        def fake_get(url):
+            if url.endswith("/winners_bracket"):
+                return raw
+            if "/matchups/" in url:
+                return matchups[int(url.rsplit("/", 1)[-1])]
+            raise AssertionError(url)
+
+        orig_get, orig_final, orig_started, orig_proj = (
+            PF.S.get_json, PF.S.week_final, PF.S.week_started, PF.S.sleeper_projections)
+        PF.S.get_json = fake_get
+        PF.S.week_final = lambda season, week: int(week) == 15
+        PF.S.week_started = lambda season, week: int(week) == 15
+        PF.S.sleeper_projections = lambda season, week, kind: []
+        try:
+            preview = PF.build_preview(
+                dict(id="L", key="best"),
+                dict(season="2026", settings={"playoff_week_start": 15}, scoring_settings={}),
+                teams, dict(week=16, season="2026", players={}),
+                [], [], None, None)
+        finally:
+            PF.S.get_json, PF.S.week_final, PF.S.week_started, PF.S.sleeper_projections = (
+                orig_get, orig_final, orig_started, orig_proj)
+        names = [(g["round"], g["a"]["name"], g["b"]["name"]) for g in preview["games"]]
+        self.assertEqual(preview["unset"], [])
+        self.assertFalse(preview["live"])
+        self.assertEqual(preview["note"], "Playoff round 2, Week 16.")
+        self.assertNotIn("under way", preview["note"])
+        self.assertEqual(names, [
+            ("Round 2", "CeeDees Seattle Backs", "Chuba Wubba Hubba"),
+            ("Round 2", "Hoosier Daddy", "THE Independent Variable"),
+            ("5th place", "Super Omarion Bros", "Cooked"),
+        ])
+        self.assertTrue(all(not g["live"] for g in preview["games"]))
+
+    def test_bench_blunders_do_not_mark_finished_week_15_live_before_week_16_starts(self):
+        raw = self._six_team_bracket(recorded=False)
+        teams = [
+            dict(rid=6, uid="u6", name="Cooked"),
+            dict(rid=9, uid="u9", name="Chuba Wubba Hubba"),
+            dict(rid=10, uid="u10", name="Super Omarion Bros"),
+            dict(rid=11, uid="u11", name="THE Independent Variable"),
+        ]
+        league = dict(
+            league_id="L", season="2026",
+            settings={"playoff_week_start": 15},
+            roster_positions=["QB", "WR", "BN"],
+        )
+        def match(rid, pts, starter, bench=None, bench_pts=0):
+            players = [starter] + ([bench] if bench else [])
+            points = {starter: pts}
+            if bench:
+                points[bench] = bench_pts
+            return dict(roster_id=rid, matchup_id=rid, points=pts, starters=[starter, "0"],
+                        players=players, players_points=points)
+        payloads = {
+            "/winners_bracket": raw,
+            "/rosters": [dict(roster_id=t["rid"], owner_id=t["uid"]) for t in teams],
+            "/users": [dict(user_id=t["uid"], display_name=t["name"], metadata={"team_name": t["name"]}) for t in teams],
+            "/matchups/15": [
+                match(10, 95.88, "qb10"), match(9, 117.94, "qb9"),
+                match(11, 102.58, "qb11"), match(6, 80.00, "qb6", "wr6", 30.0),
+            ],
+            "/matchups/16": [],
+            "/matchups/17": [],
+        }
+
+        def fake_get(url):
+            for suffix, value in payloads.items():
+                if url.endswith(suffix):
+                    return value
+            raise AssertionError(url)
+
+        orig_get, orig_final, orig_started = PF.S.get_json, PF.S.week_final, PF.S.week_started
+        PF.S.get_json = fake_get
+        PF.S.week_final = lambda season, week: int(week) == 15
+        PF.S.week_started = lambda season, week: int(week) == 15
+        try:
+            got = PF.build_blunders(
+                league, teams, dict(week=16, season="2026", players={
+                    "qb10": {"position": "QB"}, "qb9": {"position": "QB"},
+                    "qb11": {"position": "QB"}, "qb6": {"position": "QB"},
+                    "wr6": {"position": "WR"},
+                }),
+                [], {t["uid"]: t for t in teams})
+        finally:
+            PF.S.get_json, PF.S.week_final, PF.S.week_started = orig_get, orig_final, orig_started
+        self.assertTrue(got["current"])
+        self.assertTrue(all(r["week"] == 15 and not r["live"] for r in got["current"]))
+        self.assertNotIn("still in progress", got["note_current"])
+        self.assertNotIn("Week 16", got["note_current"])
+        self.assertTrue(any(r.get("flipped") for r in got["past"]))
+
 
 class Pages(unittest.TestCase):
     def test_new_sections_are_on_every_league_and_power_luck_do_not_name_kyle(self):
