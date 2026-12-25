@@ -1,4 +1,4 @@
-/* Shared report renderer. Each league file sets window.REPORTS[key] = {STARTERS, BENCH, WAIVER, DEFENSE, KICKERS, QBS, KEEPERS}; call initReport(key). KEEPERS is Best League and Oopsilons only. */
+/* Shared report renderer. Each league file sets window.REPORTS[key] = {STARTERS, BENCH, WAIVER, DEFENSE, KICKERS, QBS, TES, KEEPERS}; call initReport(key). KEEPERS is Best League and Oopsilons only. TES is optional on older payloads. */
 (function(){
 var COLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Status","Rush yds line","Rec yds line","Rec line","Anytime TD (DK)","Weather","Playoff SOS"];
 var DCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Status","Opp implied total","Game total (O/U)","Spread","Weather","Playoff SOS"];
@@ -45,6 +45,14 @@ var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,
 h+=tr(cells,QCOLS)});
 return h+"</tbody></table>"}
 function qbItems(rows){var L={QB:"Starter",BN:"Bench",WAIVER:"FA"};return (rows||[]).map(function(p){return{p:p,label:L[p.slot]||p.slot}})}
+var TCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Status","Rush yds line","Rec yds line","Rec line","Anytime TD (DK)","Weather","Playoff SOS"];
+function tfpVal(p){var m=/^TE(\d+)$/.exec(String(p.fp||""));return m?parseInt(m[1],10):null}
+function ttable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,tfpVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+TCOLS.map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
+items.forEach(function(it){var p=it.p,t=tm[p.name];var pp=(p.pp==null||!t)?"\u2014":pill(p.pp.toFixed(1),t);var td=p.atd==="\u2014"||!p.atd?"\u2014":p.atdr?p.atd+" ("+p.atdr+")":p.atd;
+var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,projCell(p),(fm[p.name]?pill(p.fp,fm[p.name]):esc(p.fp||"\u2014")),statusCell(p.status),esc(p.rush||"\u2014"),esc(p.rec||"\u2014"),esc(p.recs||"\u2014"),esc(td),wxCell(p),sosCell(p,sm)];
+h+=tr(cells,TCOLS)});
+return h+"</tbody></table>"}
+function teItems(rows){var L={TE:"Starter",FLEX:"Starter",BN:"Bench",WAIVER:"FA"};return (rows||[]).map(function(p){return{p:p,label:L[p.slot]||p.slot}})}
 var PCOLS=["#","Player","Pos","Owner","Cost","How","Years left","ROS","2026 pts","Value"];
 function signed1(v){var n=Math.round(v*10)/10;if(n===0)n=0;return (n>0?"+":"")+n.toFixed(1)}
 function ptsText(p){if(p.pts==null)return "\u2014";var t=(Math.round(p.pts*10)/10).toFixed(1);return p.prank?t+" \u00b7 "+p.prank:t}
@@ -117,6 +125,7 @@ $("t-waiver").innerHTML=table(WAIVER.slice().sort(byPP).map(function(p){return{p
 var dt=$("t-def");if(dt)dt.innerHTML=dtable(defItems(d.DEFENSE||[]));
 var kt=$("t-kick");if(kt)kt.innerHTML=ktable(kickItems(d.KICKERS||[]));
 var qt=$("t-qb");if(qt)qt.innerHTML=qtable(qbItems(d.QBS||[]));
+var tt=$("t-te");if(tt)tt.innerHTML=ttable(teItems(d.TES||[]));
 var pk=$("t-keep");if(pk){var kr=d.KEEPERS||[];pk.innerHTML=kr.length?keepTable(kr):'<p class="cap">No keeper values this week.</p>'}
 var tr=$("t-trade");if(tr)tr.innerHTML=tradeHtml(d.META);
 var fb=$("t-faab");if(fb)fb.innerHTML=faabHtml(d.META);

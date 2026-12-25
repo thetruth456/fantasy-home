@@ -8,6 +8,7 @@ SKIP_PROPS = ("Played", "Bye", "IR")
 # Same availability screen the waiver list uses. Kickers on waivers use this list too.
 HELD_OUT = ("Out", "IR", "PUP", "Sus", "NA", "Doubtful")
 KICKER_N = 10
+TE_FA_N = 12
 DASH = "\u2014"
 DAYS = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday", "Fri": "Friday", "Sat": "Saturday", "Sun": "Sunday"}
 TEAM_ALIAS = {"WAS": "WSH", "JAC": "JAX"}
@@ -180,6 +181,23 @@ def qb_worth_listing(proj_pts, pr):
     return pr.get("_pyn") is not None or pr.get("_ptn") is not None
 
 
+def te_rank_page(flex_page):
+    """FantasyPros weekly TE page that matches this league's flex scoring."""
+    return "half-point-ppr-te" if flex_page and "half" in str(flex_page) else "ppr-te"
+
+
+def te_worth_listing(proj_pts, pr):
+    """An unrostered TE is a candidate when Sleeper projects him above zero, or a receiving line is posted.
+
+    A zero projection with no receiving line is left off. The table then keeps the best
+    remaining free agents, up to TE_FA_N.
+    """
+    if isinstance(proj_pts, (int, float)) and not isinstance(proj_pts, bool) and proj_pts > 0:
+        return True
+    pr = pr or {}
+    return pr.get("_yn") is not None or pr.get("_cn") is not None
+
+
 def _apply_qb_props(d, S, props, prev):
     """Fill the QB prop columns. Internal _ fields stay off the row."""
     if d.get("status") in SKIP_PROPS:
@@ -247,6 +265,14 @@ class FPRanks:
             c = [x for x in self.pages["dst"] if team_norm(x["player_team_id"]) == team_norm(r["team"])]
             return "DEF%s" % c[0]["rank_ecr"] if c else DASH
         return DASH
+
+    def lookup_pos(self, page, r, prefix):
+        """Position rank such as TE13. None when that page is unavailable. Dash when unranked."""
+        if page not in self.idx:
+            return None
+        c = self.idx[page].get(norm(r["name"]), [])
+        c = [x for x in c if team_norm(x.get("player_team_id")) == team_norm(r.get("team"))] or c
+        return "%s%s" % (prefix, c[0]["rank_ecr"]) if c else DASH
 
 
 # ------------------------------------------------------------------ defense: expected points-allowed score
@@ -480,7 +506,7 @@ def weather_cell(ctx, team, opp, prev):
     return wx[key]
 
 
-def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def=None, prev_kick=None, prev_qb=None):
+def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def=None, prev_kick=None, prev_qb=None, prev_te=None):
     """ctx: dict(week, players, proj{pid:entry}, stats{pid:stats}, games{team:(game,'vs'|'@',other)}, wx{team:text})."""
     L, R = bundle["league"], bundle["rosters"]
     S = L["scoring_settings"]
@@ -646,13 +672,19 @@ def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def
         log("WARNING: quarterback table failed (%s); keeping its previous rows" % e)
         qbs = list(prev_qb or [])
 
+    try:
+        tes = build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows)
+    except Exception as e:  # noqa: BLE001
+        log("WARNING: tight end table failed (%s); keeping its previous rows" % e)
+        tes = list(prev_te or [])
+
     lineup = lineup_check(st, bn, labels, rp, me["starters"])
     s = me.get("settings", {})
     srt = sorted(R, key=lambda r: (-r["settings"].get("wins", 0), -(r["settings"].get("fpts", 0) + r["settings"].get("fpts_decimal", 0) / 100)))
     rank = [r["roster_id"] for r in srt].index(me["roster_id"]) + 1
     record = "%d-%d%s" % (s.get("wins", 0), s.get("losses", 0), ("-%d" % s["ties"]) if s.get("ties") else "")
     opp_name = opponent_name(bundle, me)
-    return dict(STARTERS=st, BENCH=bn, WAIVER=wv, DEFENSE=defense, KICKERS=kickers, QBS=qbs, meta=dict(
+    return dict(STARTERS=st, BENCH=bn, WAIVER=wv, DEFENSE=defense, KICKERS=kickers, QBS=qbs, TES=tes, meta=dict(
         name=L["name"], league_id=L["league_id"], teams=L["total_rosters"], season=L.get("season"),
         record=record, rank=rank, opponent=opp_name, slots=rp, bn=L["roster_positions"].count("BN"),
         reserve=L["settings"].get("reserve_slots") or 0, scoring=S, lineup=lineup))
@@ -842,6 +874,70 @@ def build_qbs(ctx, info, row, pts, S, me, rost, props, prev_rows):
     return mine + fa
 
 
+def _apply_te_rank(d, fp, flex_page, prev):
+    """Use the weekly TE position rank on this table. Flex rank stays on the other TE rows."""
+    page = te_rank_page(flex_page)
+    f = fp.lookup_pos(page, d, "TE") if fp is not None else None
+    if f is None:
+        old = (prev or {}).get("fp")
+        if old and str(old).startswith("TE"):
+            d["fp"] = old
+        return d
+    d["fp"] = f
+    return d
+
+
+def build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows):
+    """Your tight ends (starter, then bench), then the best available unrostered TEs.
+
+    Availability matches the waiver list: has a team, game not yet complete, not Out/IR/Doubtful/PUP/Sus/NA.
+    Worth listing means Sleeper projects more than zero points under this league's settings, or a
+    receiving-yard or reception line is posted. The free-agent side keeps the top TE_FA_N by that
+    projection so a streamer near the top of the wire still appears. Rostered tight ends stay even
+    on a bye or after they have played, including a TE started at FLEX.
+    Prop-implied points use this league's skill-player rates, including half PPR vs full PPR and
+    any TE reception premium.
+    """
+    proj, games = ctx["proj"], ctx["games"]
+    prev_rows = prev_rows or {}
+    starters = set(me.get("starters") or [])
+    mine = []
+    for pid in me.get("players") or []:
+        q = info(pid)
+        if q.get("position") == "TE":
+            d = row(pid, "TE" if pid in starters else "BN")
+            _apply_te_rank(d, fp, flex_page, prev_rows.get((d["name"], d.get("team"))))
+            mine.append(d)
+    mine.sort(key=lambda r: (r["slot"] != "TE", -r["pn"], r.get("sid") or ""))
+    cands = []
+    for pid, x in proj.items():
+        q = info(pid)
+        if pid in rost or q.get("position") != "TE" or not q.get("team"):
+            continue
+        g = games.get(q["team"])
+        if not g or g[0].get("status") == "complete":
+            continue
+        if (q.get("injury_status") or "") in HELD_OUT:
+            continue
+        stat = x.get("stats") or {}
+        pr = None
+        if props is not None:
+            nm = (q.get("full_name") or pid).replace(" Sr.", "")
+            pr = props.get(nm, q.get("team"))
+        scored = pts(stat, "TE")
+        if not te_worth_listing(scored, pr):
+            continue
+        cands.append((scored, pid))
+    cands.sort(key=lambda t: (-t[0], t[1]))
+    fa = []
+    for _, pid in cands[:TE_FA_N]:
+        d = row(pid, "WAIVER")
+        _apply_te_rank(d, fp, flex_page, prev_rows.get((d["name"], d.get("team"))))
+        fa.append(d)
+    fa.sort(key=lambda r: (r["pp"] is None, -(r["pp"] if r["pp"] is not None else 0), -r["pn"], r["name"]))
+    return mine + fa
+
+
 def opponent_name(bundle, me):
     mid = None
     for m in bundle["matchups"]:
@@ -951,6 +1047,7 @@ NOTES_STD = ["Projections: Sleeper (Rotowire feed) re-scored to this league's se
              "Props: Fieldwork (DraftKings, FanDuel, BetMGM, BetRivers), cross-checked with Sharp Football Analysis and EVAnalytics. A dash means no line was posted.",
              "Kickers: your kickers, then the best available unrostered kickers, up to 10 (same availability rules as the waiver list). Sleeper proj uses this league's kicking settings. FG made and kicking points are the PrizePicks two-way over/under (standard line only; alternate and over-only prices are ignored). Kicking points mean 3 per field goal and 1 per extra point. When both lines are posted, extra points are kicking points minus 3 times field goals, and field goals are spread with Sleeper's distance mix. One line scales that Sleeper shape so the posted stat matches. Misses are not in the markets and are not deducted. A dash means the line was not posted, or scoring it would require a guess. Sleeper's 50+ makes are one bucket; a league that pays more for 60+ is scored at its 50-59 rate for that bucket.",
              "Quarterbacks: your quarterbacks, then every available unrostered quarterback Sleeper projects above zero, plus any with a posted passing line (same availability rules as the waiver list; no top-N cutoff). A zero projection with no passing line is left off. Pass yds, pass TDs, rush yds and interceptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings: passing yards at pass_yd, passing TDs at pass_td, interceptions at pass_int, rushing yards at rush_yd, and the anytime-TD probability at rush_td (the quarterback scoring, not throwing). A missing line is left out, not filled in as zero. Fumbles and yardage bonuses are not in these lines.",
+             "Tight ends: your tight ends, then the 12 best available unrostered tight ends by Sleeper projection (same availability rules as the waiver list). A zero projection with no receiving line is left off. Rush yds, rec yds and receptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings, including half PPR or full PPR and any TE reception premium. A missing line is left out, not filled in as zero. FP rank is the FantasyPros weekly TE rank for this league's scoring.",
              "Game lines (total and spread) for the Defense table: ESPN (DraftKings).",
              "Weather: Open-Meteo hourly forecast at the kickoff hour at the stadium on the ESPN schedule, including neutral and international sites (the home city's weather is not assumed). (dome) is a confirmed fixed roof and is not an outdoor forecast. (roof ?) is a retractable roof; the numbers are outdoor, and the roof may be closed. (covered) is SoFi's fixed canopy: outdoor temperature and wind, and precipitation may not reach the field. (indoor ?) is an unrecognized indoor building, with no outdoor numbers. (final) has been played; (kickoff) is in progress. Bye, no forecast (past the 16-day horizon), no obs, and a dash were not filled in.",
              "Lines and forecasts can move before kickoff; re-check before lock."]
@@ -1009,6 +1106,31 @@ def _long(r):
 
 def _list(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _te_bullet(d):
+    """One line when the starter tight end is on bye, or a free agent is clearly ahead."""
+    ts = d.get("TES") or []
+    started = [r for r in ts if r.get("slot") == "TE"]
+    sq = min(started, key=lambda r: (r.get("pn") or 0, r.get("pp") if r.get("pp") is not None else -1)) if started else None
+    fa = [r for r in ts if r.get("slot") == "WAIVER" and r.get("status") not in ("Played", "Bye")]
+    if not sq or not fa:
+        return None
+    b = max(fa, key=lambda r: (r.get("pn") or 0, r.get("pp") if r.get("pp") is not None else -1))
+    if sq.get("status") == "Bye":
+        return "Your tight end %s is on bye; the best free-agent tight end is %s (%s proj)." % (sq["name"], b["name"], b["proj"])
+    if sq.get("status") == "Played":
+        return None
+    proj_ahead = (b.get("pn") or 0) >= (sq.get("pn") or 0) + 1.5
+    if sq.get("pp") is not None and b.get("pp") is not None:
+        if proj_ahead and b["pp"] >= sq["pp"] + 1.5:
+            return ("Free-agent tight end %s (%.1f prop-implied, %s proj) is ahead of your %s (%.1f prop-implied, %s proj)."
+                    % (b["name"], b["pp"], b["proj"], sq["name"], sq["pp"], sq["proj"]))
+        return None
+    if proj_ahead and sq.get("pp") is None and b.get("pp") is None:
+        return ("Free-agent tight end %s (%s proj) is ahead of your %s (%s proj). No tight-end prop was posted."
+                % (b["name"], b["proj"], sq["name"], sq["proj"]))
+    return None
 
 
 def _qb_bullet(d):
@@ -1129,6 +1251,9 @@ def quick_read(d):
     qb_line = _qb_bullet(d)
     if qb_line:
         out.append(qb_line)
+    te_line = _te_bullet(d)
+    if te_line:
+        out.append(te_line)
     # status bullet
     played = [r for r in st + bn if r["status"] == "Played"]
     parts = []

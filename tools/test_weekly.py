@@ -406,6 +406,141 @@ class Quarterbacks(unittest.TestCase):
         self.assertFalse(any(str(k).startswith("_") for k in scored(half, book=Kept())))
 
 
+TE_HALF = dict(rec=0.5, rec_yd=0.1, rush_yd=0.1, rec_td=6.0, rush_td=6.0)
+TE_FULL = dict(TE_HALF, rec=1.0)
+
+
+def _fw_te_book(rows):
+    """rows: (name, team, rec_yd, recs, rush, atd_odds). None skips that market."""
+    players, cell, quote = [], [], []
+
+    def put(cells, market, consensus, line, odds=0, book="dk"):
+        quote.append([book, 0, 0 if line is None else line, 0, 0, odds])
+        cell.append([consensus, None, None, None, [len(quote) - 1]])
+        cells[market] = len(cell) - 1
+
+    for name, team, rec, recs, rush, atd in rows:
+        cells = {}
+        if rec is not None:
+            put(cells, "player_reception_yds", rec, rec)
+        if recs is not None:
+            put(cells, "player_receptions", recs, recs)
+        if rush is not None:
+            put(cells, "player_rush_yds", rush, rush)
+        if atd is not None:
+            put(cells, "player_anytime_td", None, None, atd, "draftkings")
+        players.append({"name": name, "team": team, "position": "TE", "cells": cells})
+    return build.Props({"players": players, "cell": cell, "quote": quote}, {})
+
+
+class TightEnds(unittest.TestCase):
+    def test_lists_mine_then_the_best_available_and_respects_ppr(self):
+        book = _fw_te_book([
+            ("Starter Sample", "ARI", 70, 6, None, -120),
+            ("Free Sample", "TEN", 40, 4, None, -110),
+            ("Zero Sample", "IND", 25, 3, None, 140),
+        ])
+        proj = [
+            _player("te-me", "Starter Sample", "TE", "ARI", dict(rec=6, rec_yd=70, rec_td=0.4)),
+            _player("te-bn", "Bench Sample", "TE", "TEN", dict(rec=2, rec_yd=18)),
+            _player("te-free", "Free Sample", "TE", "TEN", dict(rec=4, rec_yd=40, rec_td=0.3)),
+            _player("te-other", "Other Roster", "TE", "KC", dict(rec=8, rec_yd=90)),
+            _player("te-out", "Out Sample", "TE", "GB", dict(rec=7, rec_yd=80), "Out"),
+            _player("te-dbt", "Doubt Sample", "TE", "DET", dict(rec=7, rec_yd=75), "Doubtful"),
+            _player("te-done", "Played Sample", "TE", "BAL", dict(rec=6, rec_yd=70)),
+            _player("te-bye", "Bye Sample", "TE", "PIT", dict(rec=6, rec_yd=65)),
+            _player("te-zero", "Zero Sample", "TE", "IND", {}),
+            _player("te-empty", "Empty Sample", "TE", "JAX", {}),
+            _player("te-q", "Quest Sample", "TE", "SEA", dict(rec=3, rec_yd=28), "Questionable"),
+        ]
+        games = {
+            "ARI": ({"status": "pre_game"}, "vs", "SEA", "Sun"),
+            "TEN": ({"status": "pre_game"}, "at", "LV", "Sun"),
+            "KC": ({"status": "pre_game"}, "vs", "NYJ", "Sun"),
+            "GB": ({"status": "pre_game"}, "at", "MIN", "Sun"),
+            "DET": ({"status": "pre_game"}, "at", "MIA", "Sun"),
+            "BAL": ({"status": "complete"}, "vs", "JAX", "Thu"),
+            "IND": ({"status": "pre_game"}, "vs", "DAL", "Sun"),
+            "JAX": ({"status": "pre_game"}, "at", "BAL", "Sun"),
+            "SEA": ({"status": "pre_game"}, "vs", "ARI", "Sun"),
+        }
+        for i, yards in enumerate(range(60, 20, -3)):
+            team = "E%d" % i
+            proj.append(_player("te-fa-%d" % yards, "Fa%d Sample" % yards, "TE", team, dict(rec=yards / 10, rec_yd=yards)))
+            games[team] = ({"status": "pre_game"}, "vs", "AAA", "Sun")
+        fp = build.FPRanks({
+            "half-point-ppr-te": [
+                {"player_name": "Starter Sample", "rank_ecr": 2, "player_team_id": "ARI"},
+                {"player_name": "Free Sample", "rank_ecr": 13, "player_team_id": "TEN"},
+            ],
+            "half-point-ppr-flex": [
+                {"player_name": "Starter Sample", "rank_ecr": 28, "player_team_id": "ARI"},
+            ],
+        })
+        wx = {"ARI": "(dome)", "TEN": "40\u00b0F, 8 mph, Clear"}
+        d = _league(TE_HALF, ["0", "0", "0", "0", "0", "te-me", "0", "0", "0"], ["te-me", "te-bn"], proj, games, wx,
+                    extra_roster=["te-other"], fp=fp, props=book)
+        ts = d["TES"]
+        names = [r["name"] for r in ts]
+        self.assertEqual(names[:2], ["Starter Sample", "Bench Sample"])
+        self.assertEqual(ts[0]["slot"], "TE")
+        self.assertEqual(ts[1]["slot"], "BN")
+        banned = {"Other Roster", "Out Sample", "Doubt Sample", "Played Sample", "Bye Sample", "Empty Sample"}
+        self.assertTrue(banned.isdisjoint(names))
+        fa = [r for r in ts if r["slot"] == "WAIVER"]
+        self.assertEqual(len(fa), 12)
+        self.assertIn("Free Sample", names)
+        self.assertNotIn("Fa21 Sample", names)  # 14 projected free agents plus Zero and Quest; cap is 12
+        self.assertNotIn("Quest Sample", names)
+        self.assertNotIn("Zero Sample", names)
+        free = next(r for r in fa if r["name"] == "Free Sample")
+        self.assertEqual(free["fp"], "TE13")
+        self.assertEqual(free["rec"], "40")
+        self.assertEqual(free["recs"], "4")
+        self.assertEqual(free["wx"], "40\u00b0F, 8 mph, Clear")
+        ip = 110 / 210
+        self.assertAlmostEqual(free["pp"], round(40 * 0.1 + 4 * 0.5 + 6 * ip, 3))
+        mine = ts[0]
+        self.assertEqual(mine["fp"], "TE2")
+        self.assertEqual(mine["wx"], "(dome)")
+        starter = next(r for r in d["STARTERS"] if r["name"] == "Starter Sample")
+        self.assertEqual(starter["fp"], "28")  # other tables keep the flex rank
+        self.assertTrue(all(not str(k).startswith("_") for r in ts for k in r))
+        full = _league(TE_FULL, ["0", "0", "0", "0", "0", "te-me", "0", "0", "0"], ["te-me", "te-bn"], proj, games, wx,
+                       extra_roster=["te-other"], fp=fp, props=book)
+        full_pp = next(r for r in full["TES"] if r["name"] == "Free Sample")["pp"]
+        self.assertAlmostEqual(full_pp - free["pp"], 2.0)  # 4 receptions * 0.5
+        flex = _league(TE_HALF, ["0", "0", "0", "0", "0", "0", "te-me", "0", "0"], ["te-me"], proj, games, wx,
+                       extra_roster=["te-other"], fp=fp, props=book)
+        self.assertEqual(flex["TES"][0]["slot"], "TE")
+        self.assertEqual(flex["TES"][0]["name"], "Starter Sample")
+        empty = build.build_league(
+            dict(week=9, players={}, proj={}, stats={}, games={}, wx={}),
+            _bundle_empty(), "user", None, None, "ppr-flex", {})
+        self.assertEqual(empty["TES"], [])
+
+    def test_previous_te_rank_kept_only_when_the_page_is_down(self):
+        proj = [_player("t", "Keep Sample", "TE", "GB", dict(rec=4, rec_yd=40))]
+        games = {"GB": ({"status": "pre_game"}, "vs", "MIN", "Sun")}
+        prev = {("Keep Sample", "GB"): {"fp": "TE9", "wx": "old forecast", "pp": 8.5,
+                                         "rush": "\u2014", "rec": "39", "recs": "4", "atd": "-130", "atdr": "", "partial": True}}
+        kept = _league(TE_HALF, ["0"] * 5 + ["t"] + ["0"] * 3, ["t"], proj, games, {"GB": None}, prev)
+        self.assertEqual(kept["TES"][0]["fp"], "TE9")
+        self.assertEqual(kept["TES"][0]["wx"], "old forecast")
+        fp = build.FPRanks({"half-point-ppr-te": [{"player_name": "Keep Sample", "rank_ecr": 11, "player_team_id": "GB"}]})
+        fresh = _league(TE_HALF, ["0"] * 5 + ["t"] + ["0"] * 3, ["t"], proj, games, {"GB": "40\u00b0F, 5 mph, Clear"}, prev, fp=fp)
+        self.assertEqual(fresh["TES"][0]["fp"], "TE11")
+
+    def test_quick_read_names_a_clear_upgrade(self):
+        low = _player("t1", "Low Sample", "TE", "ARI", dict(rec=2, rec_yd=20))
+        high = _player("t2", "High Sample", "TE", "TEN", dict(rec=6, rec_yd=70))
+        games = {"ARI": ({"status": "pre_game"}, "vs", "SEA", "Sun"),
+                 "TEN": ({"status": "pre_game"}, "at", "LV", "Sun")}
+        d = _league(TE_HALF, ["0"] * 5 + ["t1"] + ["0"] * 3, ["t1"], [low, high], games, {})
+        bullet = [b for b in build.quick_read(d) if "tight end" in b.lower()]
+        self.assertTrue(bullet and "High Sample" in bullet[0] and "Low Sample" in bullet[0])
+
+
 class WeatherFormat(unittest.TestCase):
     def test_roofs_for_every_2026_venue_ignore_espn_indoor_flag(self):
         expect = {
@@ -734,6 +869,8 @@ class Text(unittest.TestCase):
         self.assertIn("Quarterbacks", notes)
         self.assertIn("pass_td", notes)
         self.assertIn("pass_int", notes)
+        self.assertIn("Tight ends", notes)
+        self.assertIn("TE reception premium", notes)
         self.assertNotIn("Fieldwork does not post kicker props", notes)
         self.assertIn("50-59", notes)
         cap = build.waiver_caption([{"pos": "WR"}, {"pos": "RB"}])
@@ -761,8 +898,12 @@ class Pages(unittest.TestCase):
                 self.assertIn('id="%s-qbs"' % k, text)
                 self.assertIn('id="%s-t-qb"' % k, text)
                 self.assertIn("Waiver QBs", text)
+                self.assertIn('id="%s-tes"' % k, text)
+                self.assertIn('id="%s-t-te"' % k, text)
+                self.assertIn("Waiver TEs", text)
                 self.assertLess(text.find('id="%s-kickers"' % k), text.find('id="%s-qbs"' % k))
-                self.assertLess(text.find('id="%s-qbs"' % k), text.find('id="%s-starters"' % k))
+                self.assertLess(text.find('id="%s-qbs"' % k), text.find('id="%s-tes"' % k))
+                self.assertLess(text.find('id="%s-tes"' % k), text.find('id="%s-starters"' % k))
                 self.assertIn('id="%s-view-report" hidden' % k, text)
                 if k in ("best", "oops"):
                     self.assertIn('id="%s-keepers"' % k, text)
@@ -783,8 +924,11 @@ class Pages(unittest.TestCase):
         js = (ROOT / "report-core.js").read_text()
         self.assertIn("KICKERS", js)
         self.assertIn("QBS", js)
+        self.assertIn("TES", js)
         self.assertIn("Pass yds line", js)
+        self.assertIn("Rec yds line", js)
         self.assertIn("Weather", js)
+        self.assertIn("d.TES||[]", js)
         self.assertNotIn("odds", js)
 
     def test_render_script(self):
@@ -1102,6 +1246,11 @@ class Keepers(unittest.TestCase):
         d["QBS"] = [{"name": "Synthetic QB", "pp": 1}]
         self.assertNotEqual(update.canon(d), base)
         self.assertIn("QBS", update.GROUPS)
+        d = {"META": {"week": 9}, "STARTERS": [], "BENCH": [], "WAIVER": [], "DEFENSE": [], "KICKERS": []}
+        base = update.canon(d)
+        d["TES"] = [{"name": "Synthetic TE", "pp": 1}]
+        self.assertNotEqual(update.canon(d), base)
+        self.assertIn("TES", update.GROUPS)
 
 
 def _bundle(pids, users=None, rosters=None):
@@ -1206,6 +1355,8 @@ def write_fixture_page(dest):
 <section id="best-kickers"><h2>Kickers</h2>
 <p class="cap">Your kickers first, then available kickers, up to 10. FG made and Kicking pts are the two-way over/under. Prop-implied pts scores those lines with the league's kicking settings. Weather is the kickoff forecast at the actual stadium. (dome) is indoor. (roof ?) is outdoor at a retractable roof. (covered) is a canopy.</p>
 <div class="scroll" id="best-t-kick"></div></section>
+<section id="best-qbs"><h2>Waiver QBs</h2><div class="scroll" id="best-t-qb"></div></section>
+<section id="best-tes"><h2>Waiver TEs</h2><div class="scroll" id="best-t-te"></div></section>
 <section id="best-starters"><h2>Starters</h2><div class="scroll" id="best-t-starters"></div></section>
 <section id="best-bench"><h2>Bench</h2><div class="scroll" id="best-t-bench"></div></section>
 <section id="best-waivers"><h2>Waiver flex options</h2><p class="cap" id="best-wcap"></p><div class="scroll" id="best-t-waiver"></div></section>
