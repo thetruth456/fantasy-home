@@ -12,11 +12,12 @@ A GitHub Action runs `python tools/update.py` on a GitHub-hosted runner, rewrite
 | Sleeper projections, re-scored to each league's settings | Sleeper API | `proj` / `pn` |
 | Waiver list (about 10, at least 2 WR and 2 RB, at most 14) | Sleeper free agents ranked by prop-implied pts | `WAIVER` rows |
 | Props and prop-implied pts (rush and receiving yards, receptions, and anytime-TD probability, using each league's own scoring settings) | Fieldwork | `pp` and the line columns |
-| FP rank (flex rank for RB/WR/TE, position rank for QB/K/DEF) | FantasyPros consensus | `fp` |
+| FP rank (flex rank for RB/WR/TE, position rank for QB/K/DEF, and TE position rank on the Waiver TEs table) | FantasyPros consensus | `fp` |
 | Game total and spread (Defense table) | ESPN scoreboard API (DraftKings lines) | `total`, `spread`, `opptot` on `DEFENSE` rows |
 | Defense table: your DEF, then the next 8 best unrostered DEF by Sleeper projection | Sleeper, FantasyPros `dst`, ESPN | `DEFENSE` rows |
 | Kicker table: your K, then the best available unrostered K, up to 10 | Sleeper projections scored with that league's kicking settings, PrizePicks FG-made and kicking-points over/unders, FantasyPros `k` | `KICKERS` rows |
 | Waiver QBs: your QB, then every available unrostered QB Sleeper projects above zero (or who has a posted passing line) | Sleeper projections scored with that league's passing and rushing settings, Fieldwork pass yards / pass TDs / rush yards / interceptions / anytime TD, FantasyPros `qb` | `QBS` rows |
+| Waiver TEs: your TE, then the 12 best available unrostered TEs by Sleeper projection | Sleeper projections scored with that league's settings (half PPR or full PPR, plus TE premium when the league has one), Fieldwork rush yards / rec yards / receptions / anytime TD, FantasyPros `half-point-ppr-te` or `ppr-te` | `TES` rows |
 | Weather column on every player table | ESPN stadium and kickoff, Open-Meteo hourly forecast | `wx` on each row |
 | Quick read, league setup, notes, "as of" line, titles | generated from the data above | `META` in each data file |
 
@@ -65,13 +66,23 @@ Each league has a Kickers table below Defense: your kickers (starter, then bench
 
 ### Waiver QBs
 
-Each league has a Waiver QBs table below Kickers and above Starters: your quarterbacks (starter, then bench), then every available unrostered quarterback (`QBS` in the data file, `<key>-t-qb` on the page).
+Each league has a Waiver QBs table below Kickers: your quarterbacks (starter, then bench), then every available unrostered quarterback (`QBS` in the data file, `<key>-t-qb` on the page).
 
 * Your own quarterbacks stay on the table even on a bye or after they have played, so the wire can be compared with the quarterback already rostered.
 * Availability matches the waiver flex list: not rostered anywhere, has a team, the game is not complete, and the player is not Out, IR, PUP, Sus, NA, or Doubtful. There is no top-N cutoff. A quarterback Sleeper projects at zero, with no posted passing line, is left off. The row would be empty, and he is not a pickup this week. Anyone with a projection above zero, or a posted passing-yard or passing-TD line, is included.
 * Sleeper proj is the Sleeper stat line scored with this league's settings. Prop-implied pts uses only the posted Fieldwork lines, scored with this league's own rates: passing yards at `pass_yd`, passing TDs at `pass_td`, interceptions at `pass_int`, rushing yards at `rush_yd`, and the anytime-TD probability at `rush_td` (the quarterback scoring the touchdown, not throwing it). A missing line is left out. It is not filled in as zero, and the cell is a dash. Fumbles and yardage bonuses are not in these lines. The skill-player formula (0.1 per yard, 1 per reception, 6 times the anytime-TD probability) is not used for this column.
 * Pass yds, Pass TDs, Rush yds and Int are the Fieldwork consensus lines. Anytime TD is the DraftKings price, with the range across books when they differ, the same cell the other tables use.
 * FP rank is the FantasyPros weekly quarterback rank (`qb.php`), colored inside this table only.
+
+### Waiver TEs
+
+Each league has a Waiver TEs table below Waiver QBs and above Starters: your tight ends (starter, then bench), then the 12 best available unrostered tight ends (`TES` in the data file, `<key>-t-te` on the page). An older encrypted report with no `TES` key still renders: the table is empty until the next refresh.
+
+* Your own tight ends stay on the table even on a bye or after they have played, including a tight end started at FLEX, so the wire can be compared with the tight end already rostered.
+* Availability matches the waiver flex list: not rostered anywhere, has a team, the game is not complete, and the player is not Out, IR, PUP, Sus, NA, or Doubtful. The free-agent side keeps the 12 highest Sleeper projections under this league's scoring. A tight end Sleeper projects at zero, with no posted receiving line, is left off.
+* Sleeper proj is the Sleeper stat line scored with this league's settings. Prop-implied pts uses the posted Fieldwork lines, scored with this league's own rates: rushing yards, receiving yards, receptions (half PPR or full PPR, plus `bonus_rec_te` when the league has one), and the anytime-TD probability at the receiving-TD rate. A missing line is left out. It is not filled in as zero, and the cell is a dash.
+* Rush yds, Rec yds and Rec are the Fieldwork consensus lines. Anytime TD is the DraftKings price, with the range across books when they differ, the same cell the other tables use.
+* FP rank is the FantasyPros weekly tight-end rank (`half-point-ppr-te.php` for Best League, `ppr-te.php` for the others), colored inside this table only.
 
 ### Top keepers (Best League and Oopsilons only)
 
@@ -83,7 +94,7 @@ Best League and Oopsilons weekly reports have a Top keepers section after the wa
 
 ### Weather column
 
-Every weekly-report player table (flex, defense, kickers, waiver QBs, starters, bench, waivers) has a Weather column. It is the Open-Meteo model forecast for the kickoff hour, at the stadium on that week's ESPN schedule. It is not a station observation, including after the game has started. Neutral and international games use that stadium, not the home team's city. Both teams in a game share one forecast. Results are cached under `.cache/` for 45 minutes and requested in one batch per run.
+Every weekly-report player table (flex, defense, kickers, waiver QBs, waiver TEs, starters, bench, waivers) has a Weather column. It is the Open-Meteo model forecast for the kickoff hour, at the stadium on that week's ESPN schedule. It is not a station observation, including after the game has started. Neutral and international games use that stadium, not the home team's city. Both teams in a game share one forecast. Results are cached under `.cache/` for 45 minutes and requested in one batch per run.
 
 * Outdoor: temperature °F, wind mph, conditions, plus precipitation chance when it is at least 30% and amount when it is at least 0.05 in.
 * `(dome)` is a confirmed fixed roof (Allegiant, Caesars Superdome, Ford Field, U.S. Bank). No outdoor numbers are shown.

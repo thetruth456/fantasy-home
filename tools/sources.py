@@ -346,7 +346,8 @@ def fetch_fieldwork(season, week):
 
 
 # ---------------------------------------------------------------- FantasyPros ranks
-FP_PAGES = {"half-point-ppr-flex": 100, "ppr-flex": 100, "qb": 20, "k": 15, "dst": 15}
+FP_PAGES = {"half-point-ppr-flex": 100, "ppr-flex": 100, "qb": 20, "k": 15, "dst": 15,
+            "half-point-ppr-te": 40, "ppr-te": 40}
 
 
 def _ecr(html):

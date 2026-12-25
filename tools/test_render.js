@@ -28,9 +28,9 @@ context.initReport("best");
 
 function fail(msg) { console.error("RENDER FAIL: " + msg); process.exit(1); }
 function has(id) { return (ids[id] && ids[id].innerHTML) || ""; }
-const kick = has("best-t-kick"), starters = has("best-t-starters"), def = has("best-t-def"), qb = has("best-t-qb");
+const kick = has("best-t-kick"), starters = has("best-t-starters"), def = has("best-t-def"), qb = has("best-t-qb"), te = has("best-t-te");
 const flex = has("best-t-flex"), waiver = has("best-t-waiver"), bench = has("best-t-bench");
-if (!kick.includes(">Weather<") || !starters.includes(">Weather<") || !def.includes(">Weather<") || !flex.includes(">Weather<") || !qb.includes(">Weather<")) fail("weather header missing");
+if (!kick.includes(">Weather<") || !starters.includes(">Weather<") || !def.includes(">Weather<") || !flex.includes(">Weather<") || !qb.includes(">Weather<") || !te.includes(">Weather<")) fail("weather header missing");
 if (!qb.includes(">Pass yds line<") || !qb.includes(">Pass TD line<") || !qb.includes(">Rush yds line<") || !qb.includes(">Int line<") || !qb.includes(">Anytime TD (DK)<")) fail("quarterback prop columns missing");
 if (!qb.includes(">275.5<") || !qb.includes(">1.5<") || !qb.includes(">0.5<") || !qb.includes(">-150<") || !qb.includes("+110 to +140")) fail("quarterback prop values missing");
 if ((qb.match(/<tr>/g) || []).length !== 4) fail("quarterback table should be 1 header + 3 rows");
@@ -39,6 +39,15 @@ if (!qb.includes(">Starter<") || !qb.includes(">Bench<") || !qb.includes(">FA<")
 if (!/pill success">QB1</.test(qb)) fail("quarterback FP rank not colored");
 if (!qb.includes(">Playoff SOS<") || !qb.includes("1.05") || !qb.includes("0.88")) fail("quarterback playoff SOS missing");
 if (!qb.includes("(dome)") || !qb.includes(">Bye<")) fail("quarterback weather missing");
+if (!te.includes(">Rec yds line<") || !te.includes(">Rec line<") || !te.includes(">Rush yds line<") || !te.includes(">Anytime TD (DK)<")) fail("tight end prop columns missing");
+if (!te.includes(">68.5<") || !te.includes(">6.5<") || !te.includes(">-120<") || !te.includes(">32.5<") || !te.includes("+130 to +155")) fail("tight end prop values missing");
+if ((te.match(/<tr>/g) || []).length !== 4) fail("tight end table should be 1 header + 3 rows");
+if (te.indexOf("Harper Sample") > te.indexOf("Indigo Sample") || te.indexOf("Indigo Sample") > te.indexOf("Jules Sample")) fail("tight ends should be starter, bench, then free agents");
+if (!te.includes(">Starter<") || !te.includes(">Bench<") || !te.includes(">FA<")) fail("tight end slot labels missing");
+if (!/pill success">TE1</.test(te)) fail("tight end FP rank not colored");
+if (!te.includes(">Playoff SOS<") || !te.includes("1.12") || !te.includes("0.94")) fail("tight end playoff SOS missing");
+if (!te.includes("(dome)") || !te.includes(">Bye<")) fail("tight end weather missing");
+if (te.includes("Pass yds line")) fail("tight end table picked up quarterback columns");
 if (starters.includes("Pass yds line")) fail("starters table picked up quarterback columns");
 if (!kick.includes(">FG made<") || !kick.includes(">Kicking pts<") || !kick.includes(">1.5<") || !kick.includes(">7.5<")) fail("kicker over/under columns missing");
 if ((kick.match(/<tr>/g) || []).length !== 11) fail("kicker table should be 1 header + 10 rows");
@@ -84,4 +93,14 @@ if (foot.indexOf("Jaxon Sample") < 0 || foot.indexOf("North Sample") < 0) fail("
 if (foot.indexOf("Morgan Sample") < 0 || foot.indexOf("round 1") < 0 || foot.indexOf("Parker Sample") < 0 || foot.indexOf("round 2") < 0) fail("early-round footnote missing");
 if (ids["best-keep-title"].textContent.indexOf("2027") < 0) fail("keeper title missing season");
 if (keep.includes("odds")) fail("keeper table picked up an odds chart");
-console.log("render ok: 10 kickers, waiver QBs, weather column, lineup banner, keeper table, playoff SOS, trades, waivers");
+const saved = fixture.REPORTS.best.TES;
+delete fixture.REPORTS.best.TES;
+context.REPORTS = fixture.REPORTS;
+if (!context.REDRAW || typeof context.REDRAW.best !== "function") fail("redraw hook missing");
+context.REDRAW.best();
+const teMissing = has("best-t-te");
+if (!teMissing.includes(">Weather<") || !teMissing.includes(">Rec yds line<")) fail("missing TES should still draw the tight end table");
+if ((teMissing.match(/<tr>/g) || []).length !== 1) fail("missing TES should draw a header and no rows");
+if (teMissing.includes("Harper Sample") || teMissing.includes("Jules Sample")) fail("missing TES leaked a tight end row");
+fixture.REPORTS.best.TES = saved;
+console.log("render ok: 10 kickers, waiver QBs, waiver TEs, weather column, lineup banner, keeper table, playoff SOS, trades, waivers");
