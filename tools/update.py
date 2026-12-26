@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the site's data files (*-report.js) from Sleeper, Fieldwork props and FantasyPros ranks.
+"""Rebuild the site's data files (*-report.js) from Sleeper, Fieldwork props, FantasyPros ranks and Yahoo Sports consensus ranks.
 
 Run by .github/workflows/update.yml. The schedule gate below decides
 whether that run rewrites the weekly reports. The same clock, with its own
@@ -371,6 +371,22 @@ def main():
     except Exception as e:  # noqa: BLE001
         log("WARNING: FantasyPros unavailable: %s" % e)
 
+    # --- Yahoo Sports consensus ranks (FantasyPros partner API, five Yahoo analysts)
+    yahoo = None
+    yahoo_asof = None
+    try:
+        pages = S.fetch_yahoo(season, week)
+        if pages:
+            yahoo = build.YahooRanks(pages)
+            yahoo_asof = proj_asof
+            log("Yahoo consensus pages: %s" % ", ".join("%s=%d" % (k, len(v)) for k, v in pages.items()))
+            if len(pages) < len(S.YAHOO_PAGES):
+                log("WARNING: some Yahoo consensus pages missing; those ranks keep previous values")
+        else:
+            log("WARNING: no Yahoo consensus pages available, keeping the previous ranks for this week")
+    except Exception as e:  # noqa: BLE001
+        log("WARNING: Yahoo consensus unavailable: %s" % e)
+
     # --- game lines (ESPN) for the Defense table
     lines = None
     lines_asof = None
@@ -436,7 +452,8 @@ def main():
                                     (prev or {}).get("DEFENSE") if same_week else None,
                                     (prev or {}).get("KICKERS") if same_week else None,
                                     (prev or {}).get("QBS") if same_week else None,
-                                    (prev or {}).get("TES") if same_week else None)
+                                    (prev or {}).get("TES") if same_week else None,
+                                    yahoo)
         except Exception as e:  # noqa: BLE001
             log("ERROR: league %s failed (%s); keeping its previous data" % (key, e))
             failed.append(key)
@@ -506,6 +523,7 @@ def main():
             proj_asof=proj_asof,
             props_asof=props_asof if props is not None else psrc.get("props_asof"),
             fp_asof=fp_asof if fp is not None else psrc.get("fp_asof"),
+            yahoo_asof=yahoo_asof if yahoo is not None else psrc.get("yahoo_asof"),
             lines_asof=lines_asof if lines is not None else (psrc.get("lines_asof") if prev_lines else None),
             weather_asof=fresh_weather_asof if fresh_weather_asof else (psrc.get("weather_asof") if same_week else None),
             kicker_props_asof=kicker_props_asof if kicker_props is not None else (psrc.get("kicker_props_asof") if same_week else None),
@@ -546,6 +564,9 @@ def main():
         unranked = [r for r in rows if r.get("fp") == build.DASH and r.get("status") in ("Healthy", "Questionable") and r.get("pos") in ("RB", "WR", "TE", "QB", "K", "DEF")]
         if unranked:
             log("        no FantasyPros rank for %d player(s) (names not logged: Actions logs are public)" % len(unranked))
+        unranked_y = [r for r in rows if r.get("yh") == build.DASH and r.get("status") in ("Healthy", "Questionable") and r.get("pos") in ("RB", "WR", "TE", "QB", "K", "DEF")]
+        if unranked_y:
+            log("        no Yahoo rank for %d player(s) (names not logged: Actions logs are public)" % len(unranked_y))
         ks = d.get("KICKERS") or []
         log("        kickers: %d (%d rostered)" % (len(ks), sum(1 for r in ks if r.get("slot") != "WAIVER")))
         qrows = d.get("QBS") or []

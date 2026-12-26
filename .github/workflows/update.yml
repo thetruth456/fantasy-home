@@ -20,6 +20,10 @@ name: Update fantasy data
 # Sunday 10:59 AM PT only (tools/gameday.py legacy_weekend_window).
 # The gate uses America/Los_Angeles, so the DST change needs no edit here.
 # "Run workflow" (or the site's Refresh everything button) sets force=true and skips the gate.
+# A push to main that changes generator, page, or workflow code also skips the gate,
+# so a merge refreshes the live site immediately. Generated *-report.js and *-data.js
+# files are not in the path list, and a push by github-actions[bot] is skipped, so
+# the data commits this workflow writes cannot start another run.
 on:
   schedule:
     # off-peak minute: GitHub often drops or delays top-of-the-hour schedules
@@ -36,6 +40,25 @@ on:
         description: "Skip the schedule gate and refresh now"
         type: boolean
         default: true
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/update.yml"
+      - "tools/**"
+      - "*.html"
+      - "style.css"
+      - "report-core.js"
+      - "lock.js"
+      - "refresh.js"
+      - "refresh-rank.js"
+      - "podcast.js"
+      - "power.js"
+      - "playoffs.js"
+      - "!*-report.js"
+      - "!*-data.js"
+      - "!*-power-data.js"
+      - "!*-podcast-data.js"
+      - "!*-playoff-data.js"
 
 permissions:
   actions: write
@@ -48,6 +71,9 @@ concurrency:
 
 jobs:
   update:
+    # Push runs skip github-actions[bot] so a data commit cannot loop. Schedule
+    # and workflow_dispatch stay eligible even if that actor is the bot.
+    if: github.event_name != 'push' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     # Weekly reports plus power rankings and luck. Power + luck was about 2 minutes
     # locally; 40 minutes leaves room for a slow runner and the report fetch.
@@ -89,8 +115,9 @@ jobs:
       - name: Update weekly reports
         id: update
         env:
-          # workflow_dispatch passes the boolean as "true"/"false"; scheduled runs have no input and are gated
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || 'false' }}
+          # workflow_dispatch passes the boolean as "true"/"false"; a code push to main is forced;
+          # scheduled runs have no input and are gated
+          FORCE: ${{ github.event_name == 'push' && 'true' || (github.event_name == 'workflow_dispatch' && inputs.force) || 'false' }}
           # Encrypted with the repository secret. The value is never printed.
           FH_REPORT_PASSWORD: ${{ secrets.FH_REPORT_PASSWORD }}
         run: python tools/update.py

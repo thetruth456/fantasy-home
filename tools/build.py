@@ -275,6 +275,15 @@ class FPRanks:
         return "%s%s" % (prefix, c[0]["rank_ecr"]) if c else DASH
 
 
+class YahooRanks(FPRanks):
+    """Yahoo Sports weekly consensus. Same name and team matching as FantasyPros ECR."""
+
+
+def yahoo_scoring(flex_page):
+    """HALF for Best League's flex page, PPR for the others."""
+    return "HALF" if flex_page and "half" in str(flex_page) else "PPR"
+
+
 # ------------------------------------------------------------------ defense: expected points-allowed score
 PA_BUCKETS = [("pts_allow_0", 0, 0), ("pts_allow_1_6", 1, 6), ("pts_allow_7_13", 7, 13), ("pts_allow_14_20", 14, 20),
               ("pts_allow_21_27", 21, 27), ("pts_allow_28_34", 28, 34), ("pts_allow_35p", 35, 10 ** 6)]
@@ -506,7 +515,7 @@ def weather_cell(ctx, team, opp, prev):
     return wx[key]
 
 
-def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def=None, prev_kick=None, prev_qb=None, prev_te=None):
+def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def=None, prev_kick=None, prev_qb=None, prev_te=None, yahoo=None):
     """ctx: dict(week, players, proj{pid:entry}, stats{pid:stats}, games{team:(game,'vs'|'@',other)}, wx{team:text})."""
     L, R = bundle["league"], bundle["rosters"]
     S = L["scoring_settings"]
@@ -623,6 +632,11 @@ def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def
             old = prev_rows.get((nm, team))
             f = old["fp"] if old and old.get("fp") else DASH
         d["fp"] = f
+        y = yahoo.lookup(flex_page, d) if yahoo is not None else None
+        if y is None:
+            old = prev_rows.get((nm, team))
+            y = old["yh"] if old and old.get("yh") else DASH
+        d["yh"] = y
         d["sid"] = pid
         d["wx"] = weather_cell(ctx, team, opp, prev_rows.get((nm, team)))
         if pos == "K":
@@ -673,7 +687,7 @@ def build_league(ctx, bundle, user_id, props, fp, flex_page, prev_rows, prev_def
         qbs = list(prev_qb or [])
 
     try:
-        tes = build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows)
+        tes = build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows, yahoo)
     except Exception as e:  # noqa: BLE001
         log("WARNING: tight end table failed (%s); keeping its previous rows" % e)
         tes = list(prev_te or [])
@@ -887,7 +901,22 @@ def _apply_te_rank(d, fp, flex_page, prev):
     return d
 
 
-def build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows):
+def _apply_te_yahoo(d, yahoo, flex_page, prev):
+    """Use the Yahoo weekly TE position rank on this table. Flex rank stays on the other TE rows."""
+    page = te_rank_page(flex_page)
+    y = yahoo.lookup_pos(page, d, "TE") if yahoo is not None else None
+    if y is None:
+        old = (prev or {}).get("yh")
+        if old and str(old).startswith("TE"):
+            d["yh"] = old
+        elif not d.get("yh"):
+            d["yh"] = DASH
+        return d
+    d["yh"] = y
+    return d
+
+
+def build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows, yahoo=None):
     """Your tight ends (starter, then bench), then the best available unrostered TEs.
 
     Availability matches the waiver list: has a team, game not yet complete, not Out/IR/Doubtful/PUP/Sus/NA.
@@ -906,7 +935,9 @@ def build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows)
         q = info(pid)
         if q.get("position") == "TE":
             d = row(pid, "TE" if pid in starters else "BN")
-            _apply_te_rank(d, fp, flex_page, prev_rows.get((d["name"], d.get("team"))))
+            prev = prev_rows.get((d["name"], d.get("team")))
+            _apply_te_rank(d, fp, flex_page, prev)
+            _apply_te_yahoo(d, yahoo, flex_page, prev)
             mine.append(d)
     mine.sort(key=lambda r: (r["slot"] != "TE", -r["pn"], r.get("sid") or ""))
     cands = []
@@ -932,7 +963,9 @@ def build_tes(ctx, info, row, pts, S, me, rost, props, fp, flex_page, prev_rows)
     fa = []
     for _, pid in cands[:TE_FA_N]:
         d = row(pid, "WAIVER")
-        _apply_te_rank(d, fp, flex_page, prev_rows.get((d["name"], d.get("team"))))
+        prev = prev_rows.get((d["name"], d.get("team")))
+        _apply_te_rank(d, fp, flex_page, prev)
+        _apply_te_yahoo(d, yahoo, flex_page, prev)
         fa.append(d)
     fa.sort(key=lambda r: (r["pp"] is None, -(r["pp"] if r["pp"] is not None else 0), -r["pn"], r["name"]))
     return mine + fa
@@ -1047,7 +1080,8 @@ NOTES_STD = ["Projections: Sleeper (Rotowire feed) re-scored to this league's se
              "Props: Fieldwork (DraftKings, FanDuel, BetMGM, BetRivers), cross-checked with Sharp Football Analysis and EVAnalytics. A dash means no line was posted.",
              "Kickers: your kickers, then the best available unrostered kickers, up to 10 (same availability rules as the waiver list). Sleeper proj uses this league's kicking settings. FG made and kicking points are the PrizePicks two-way over/under (standard line only; alternate and over-only prices are ignored). Kicking points mean 3 per field goal and 1 per extra point. When both lines are posted, extra points are kicking points minus 3 times field goals, and field goals are spread with Sleeper's distance mix. One line scales that Sleeper shape so the posted stat matches. Misses are not in the markets and are not deducted. A dash means the line was not posted, or scoring it would require a guess. Sleeper's 50+ makes are one bucket; a league that pays more for 60+ is scored at its 50-59 rate for that bucket.",
              "Quarterbacks: your quarterbacks, then every available unrostered quarterback Sleeper projects above zero, plus any with a posted passing line (same availability rules as the waiver list; no top-N cutoff). A zero projection with no passing line is left off. Pass yds, pass TDs, rush yds and interceptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings: passing yards at pass_yd, passing TDs at pass_td, interceptions at pass_int, rushing yards at rush_yd, and the anytime-TD probability at rush_td (the quarterback scoring, not throwing). A missing line is left out, not filled in as zero. Fumbles and yardage bonuses are not in these lines.",
-             "Tight ends: your tight ends, then the 12 best available unrostered tight ends by Sleeper projection (same availability rules as the waiver list). A zero projection with no receiving line is left off. Rush yds, rec yds and receptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings, including half PPR or full PPR and any TE reception premium. A missing line is left out, not filled in as zero. FP rank is the FantasyPros weekly TE rank for this league's scoring.",
+             "Tight ends: your tight ends, then the 12 best available unrostered tight ends by Sleeper projection (same availability rules as the waiver list). A zero projection with no receiving line is left off. Rush yds, rec yds and receptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings, including half PPR or full PPR and any TE reception premium. A missing line is left out, not filled in as zero. FP rank is the FantasyPros weekly TE rank for this league's scoring. Yahoo rank is the Yahoo Sports weekly TE consensus for this league's scoring.",
+             "Yahoo rank: Yahoo Sports weekly consensus from the five Yahoo Sports Fantasy analysts (Scott Pianowski, Justin Boone, Matt Harmon, Joel Smyth, Hayden Winks), served by FantasyPros. Flex rank for RB, WR and TE (half PPR for Best League, full PPR for the others), and position rank for QB, K and DEF. The Waiver TEs table uses the TE position rank. A dash means unranked.",
              "Game lines (total and spread) for the Defense table: ESPN (DraftKings).",
              "Weather: Open-Meteo hourly forecast at the kickoff hour at the stadium on the ESPN schedule, including neutral and international sites (the home city's weather is not assumed). (dome) is a confirmed fixed roof and is not an outdoor forecast. (roof ?) is a retractable roof; the numbers are outdoor, and the roof may be closed. (covered) is SoFi's fixed canopy: outdoor temperature and wind, and precipitation may not reach the field. (indoor ?) is an unrecognized indoor building, with no outdoor numbers. (final) has been played; (kickoff) is in progress. Bye, no forecast (past the 16-day horizon), no obs, and a dash were not filled in.",
              "Lines and forecasts can move before kickoff; re-check before lock."]
@@ -1313,6 +1347,8 @@ def asof_text(src):
     bits.append("Sleeper projections as of %s UTC" % _fmt(parse_iso(s), "UTC") if s else "Sleeper projections not available")
     f = src.get("fp_asof")
     bits.append("FantasyPros ranks as of %s UTC" % _fmt(parse_iso(f), "UTC") if f else "FantasyPros ranks not available")
+    y = src.get("yahoo_asof")
+    bits.append("Yahoo ranks as of %s UTC" % _fmt(parse_iso(y), "UTC") if y else "Yahoo ranks not available")
     g = src.get("lines_asof")
     bits.append("game lines as of %s UTC" % _fmt(parse_iso(g), "UTC") if g else "game lines not available")
     w = src.get("weather_asof")
