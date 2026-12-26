@@ -541,6 +541,91 @@ class TightEnds(unittest.TestCase):
         self.assertTrue(bullet and "High Sample" in bullet[0] and "Low Sample" in bullet[0])
 
 
+class YahooRanks(unittest.TestCase):
+    def test_parse_rejects_the_wrong_week_scoring_or_analysts(self):
+        players = [{"player_name": "P%d" % i, "rank_ecr": i, "player_team_id": "GB"} for i in range(1, 90)]
+        good = dict(week="16", year="2026", position_id="FLX", scoring="HALF",
+                    filters="9,317,747,7604,7666", total_experts=5, players=players)
+        self.assertEqual(len(sources.parse_yahoo(good, 16, "2026", "FLX", "HALF", 80)), 89)
+        bad_week = dict(good, week="15")
+        with self.assertRaises(RuntimeError):
+            sources.parse_yahoo(bad_week, 16, "2026", "FLX", "HALF", 80)
+        bad_score = dict(good, scoring="PPR")
+        with self.assertRaises(RuntimeError):
+            sources.parse_yahoo(bad_score, 16, "2026", "FLX", "HALF", 80)
+        bad_filters = dict(good, filters="1,2,3,4,5")
+        with self.assertRaises(RuntimeError):
+            sources.parse_yahoo(bad_filters, 16, "2026", "FLX", "HALF", 80)
+        too_few = dict(good, players=players[:10])
+        with self.assertRaises(RuntimeError):
+            sources.parse_yahoo(too_few, 16, "2026", "FLX", "HALF", 80)
+
+    def test_lookup_matches_fp_conventions_and_team_aliases(self):
+        yahoo = build.YahooRanks({
+            "half-point-ppr-flex": [{"player_name": "Riley Sample", "rank_ecr": 11, "player_team_id": "GB"}],
+            "ppr-flex": [{"player_name": "Riley Sample", "rank_ecr": 7, "player_team_id": "GB"}],
+            "qb": [{"player_name": "Quinn Sample", "rank_ecr": 2, "player_team_id": "KC"}],
+            "k": [{"player_name": "Alex Sample", "rank_ecr": 3, "player_team_id": "JAC"}],
+            "dst": [{"player_name": "Jacksonville Jaguars", "rank_ecr": 9, "player_team_id": "JAC"}],
+            "half-point-ppr-te": [{"player_name": "Harper Sample", "rank_ecr": 4, "player_team_id": "ARI"}],
+        })
+        wr = dict(name="Riley Sample", pos="WR", team="GB")
+        self.assertEqual(yahoo.lookup("half-point-ppr-flex", wr), "11")
+        self.assertEqual(yahoo.lookup("ppr-flex", wr), "7")
+        self.assertEqual(yahoo.lookup("half-point-ppr-flex", dict(name="Quinn Sample", pos="QB", team="KC")), "QB2")
+        self.assertEqual(yahoo.lookup("half-point-ppr-flex", dict(name="Alex Sample", pos="K", team="JAX")), "K3")
+        self.assertEqual(yahoo.lookup("half-point-ppr-flex", dict(name="JAX D/ST", pos="DEF", team="JAX")), "DEF9")
+        self.assertEqual(yahoo.lookup_pos("half-point-ppr-te", dict(name="Harper Sample", pos="TE", team="ARI"), "TE"), "TE4")
+        self.assertEqual(yahoo.lookup("half-point-ppr-flex", dict(name="Nobody Sample", pos="WR", team="GB")), build.DASH)
+        self.assertEqual(build.yahoo_scoring("half-point-ppr-flex"), "HALF")
+        self.assertEqual(build.yahoo_scoring("ppr-flex"), "PPR")
+
+    def test_rows_carry_yahoo_rank_and_te_table_uses_position_rank(self):
+        proj = [
+            _player("wr", "Riley Sample", "WR", "GB", dict(rec=5, rec_yd=70)),
+            _player("te", "Harper Sample", "TE", "ARI", dict(rec=6, rec_yd=68)),
+            _player("k", "Alex Sample", "K", "JAX", dict(xpm=3)),
+            _player("d", "JAX", "DEF", "JAX", dict(sack=2)),
+        ]
+        games = {
+            "GB": ({"status": "pre_game"}, "vs", "MIN", "Sun"),
+            "ARI": ({"status": "pre_game"}, "vs", "SEA", "Sun"),
+            "JAX": ({"status": "pre_game"}, "at", "BAL", "Sun"),
+        }
+        yahoo = build.YahooRanks({
+            "half-point-ppr-flex": [
+                {"player_name": "Riley Sample", "rank_ecr": 11, "player_team_id": "GB"},
+                {"player_name": "Harper Sample", "rank_ecr": 28, "player_team_id": "ARI"},
+            ],
+            "half-point-ppr-te": [{"player_name": "Harper Sample", "rank_ecr": 4, "player_team_id": "ARI"}],
+            "k": [{"player_name": "Alex Sample", "rank_ecr": 3, "player_team_id": "JAC"}],
+            "dst": [{"player_name": "Jacksonville Jaguars", "rank_ecr": 9, "player_team_id": "JAC"}],
+        })
+        d = _league(TE_HALF, ["wr", "0", "0", "0", "0", "te", "0", "k", "d"], ["wr", "te", "k", "d"],
+                    proj, games, {}, yahoo=yahoo)
+        starter_wr = next(r for r in d["STARTERS"] if r["name"] == "Riley Sample")
+        starter_te = next(r for r in d["STARTERS"] if r["name"] == "Harper Sample")
+        self.assertEqual(starter_wr["yh"], "11")
+        self.assertEqual(starter_te["yh"], "28")  # starters keep the flex rank
+        self.assertEqual(d["TES"][0]["yh"], "TE4")
+        self.assertEqual(d["KICKERS"][0]["yh"], "K3")
+        self.assertEqual(d["DEFENSE"][0]["yh"], "DEF9")
+        missing = _league(TE_HALF, ["wr", "0", "0", "0", "0", "te", "0", "k", "d"], ["wr", "te", "k", "d"],
+                          proj, games, {})
+        self.assertEqual(missing["STARTERS"][0]["yh"], build.DASH)
+
+    def test_previous_yahoo_rank_kept_only_when_the_feed_is_down(self):
+        proj = [_player("t", "Keep Sample", "TE", "GB", dict(rec=4, rec_yd=40))]
+        games = {"GB": ({"status": "pre_game"}, "vs", "MIN", "Sun")}
+        prev = {("Keep Sample", "GB"): {"fp": "TE9", "yh": "TE8", "wx": "old forecast", "pp": 8.5,
+                                         "rush": "\u2014", "rec": "39", "recs": "4", "atd": "-130", "atdr": "", "partial": True}}
+        kept = _league(TE_HALF, ["0"] * 5 + ["t"] + ["0"] * 3, ["t"], proj, games, {"GB": None}, prev)
+        self.assertEqual(kept["TES"][0]["yh"], "TE8")
+        yahoo = build.YahooRanks({"half-point-ppr-te": [{"player_name": "Keep Sample", "rank_ecr": 6, "player_team_id": "GB"}]})
+        fresh = _league(TE_HALF, ["0"] * 5 + ["t"] + ["0"] * 3, ["t"], proj, games, {"GB": "40\u00b0F, 5 mph, Clear"}, prev, yahoo=yahoo)
+        self.assertEqual(fresh["TES"][0]["yh"], "TE6")
+
+
 class WeatherFormat(unittest.TestCase):
     def test_roofs_for_every_2026_venue_ignore_espn_indoor_flag(self):
         expect = {
@@ -701,7 +786,7 @@ def _player(pid, name, pos, team, stats=None, inj=None):
         player_id=pid, team=team, stats=stats or {}, player=dict(position=pos, injury_status=inj))
 
 
-def _league(scoring, starters, players, proj, games, wx, prev=None, extra_roster=None, fp=None, kicker_props=None, props=None):
+def _league(scoring, starters, players, proj, games, wx, prev=None, extra_roster=None, fp=None, kicker_props=None, props=None, yahoo=None):
     rp = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DEF"]
     me_players = list(players)
     rost = [dict(owner_id="user", roster_id=1, starters=starters, players=me_players, reserve=[],
@@ -722,7 +807,7 @@ def _league(scoring, starters, players, proj, games, wx, prev=None, extra_roster
                stats={}, games=games, wx=wx, kicker_props=kicker_props)
     if fp is None:
         fp = build.FPRanks({"k": [{"player_name": "Starter Sample", "rank_ecr": 4, "player_team_id": "MIN"}]})
-    return build.build_league(ctx, bundle, "user", props, fp, "half-point-ppr-flex", prev or {})
+    return build.build_league(ctx, bundle, "user", props, fp, "half-point-ppr-flex", prev or {}, yahoo=yahoo)
 
 
 class Kickers(unittest.TestCase):
@@ -877,6 +962,10 @@ class Text(unittest.TestCase):
         self.assertIn("Weather is the kickoff forecast", cap)
         self.assertIn("weather as of", build.asof_text({"weather_asof": "2026-11-08T18:00:00Z"}))
         self.assertIn("weather not available", build.asof_text({}))
+        self.assertIn("Yahoo ranks not available", build.asof_text({}))
+        self.assertIn("Yahoo ranks as of", build.asof_text({"yahoo_asof": "2026-11-08T18:00:00Z"}))
+        self.assertIn("Yahoo rank", notes)
+        self.assertIn("Yahoo Sports", notes)
         d = {"META": {"asof": "a", "generated": "b", "sources": {"weather_asof": "c"}, "week": 9},
              "STARTERS": [], "BENCH": [], "WAIVER": [], "DEFENSE": [], "KICKERS": [{"name": "A", "wx": "(dome)"}]}
         c1 = update.canon(d)
@@ -928,8 +1017,12 @@ class Pages(unittest.TestCase):
         self.assertIn("Pass yds line", js)
         self.assertIn("Rec yds line", js)
         self.assertIn("Weather", js)
+        self.assertIn("Yahoo rank", js)
+        self.assertIn("p.yh", js)
         self.assertIn("d.TES||[]", js)
         self.assertNotIn("odds", js)
+        for fn in pages:
+            self.assertIn("Yahoo rank", (ROOT / fn).read_text())
 
     def test_render_script(self):
         r = subprocess.run(["node", str(ROOT / "tools" / "test_render.js")], cwd=str(ROOT), capture_output=True, text=True)
@@ -1802,6 +1895,13 @@ class GameDayWindow(unittest.TestCase):
         self.assertIn("github.event_name == 'schedule'", update_yml)
         self.assertIn("workflow_dispatch:", update_yml)
         self.assertIn('cron: "17 * * * *"', update_yml)
+        self.assertIn("branches: [main]", update_yml)
+        self.assertIn("github.actor != 'github-actions[bot]'", update_yml)
+        self.assertIn("github.event_name == 'push'", update_yml)
+        self.assertIn('"tools/**"', update_yml)
+        self.assertIn('"*.html"', update_yml)
+        self.assertIn('"!*-report.js"', update_yml)
+        self.assertIn('"!*-data.js"', update_yml)
         rankings = (ROOT / ".github/workflows/rankings.yml").read_text()
         self.assertIn("workflow_dispatch:", rankings)
         self.assertNotIn("gameday", rankings)
@@ -1958,6 +2058,8 @@ class RankingsRefresh(unittest.TestCase):
         self.assertIn("steps.update.outputs.rankings == 'true'", text)
         self.assertIn("steps.rankings.outcome == 'success'", text)
         self.assertIn("FH_REPORT_PASSWORD: ${{ secrets.FH_REPORT_PASSWORD }}", text)
+        self.assertIn("push:", text)
+        self.assertIn("github.event_name != 'push' || github.actor != 'github-actions[bot]'", text)
         self.assertNotIn('echo "$FH_REPORT_PASSWORD"', text)
         self.assertNotIn("echo $FH_REPORT_PASSWORD", text)
         for name in update.RANK_FILES:

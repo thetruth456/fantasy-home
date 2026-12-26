@@ -1,4 +1,4 @@
-"""Data sources for the update pipeline: Sleeper, Fieldwork (props) and FantasyPros (ranks). Stdlib only."""
+"""Data sources for the update pipeline: Sleeper, Fieldwork (props), FantasyPros (ranks) and Yahoo Sports consensus. Stdlib only."""
 import json, os, re, time, unicodedata, urllib.request, urllib.error
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -397,6 +397,74 @@ def fetch_fp_ros(page, season):
     if "half" not in page and "ppr" in page and "PPR" not in scoring:
         raise RuntimeError("expected PPR, got %s" % (d.get("scoring"),))
     return {"players": players, "scoring": d.get("scoring"), "updated": d.get("last_updated"), "year": year, "page": page}
+
+
+# ---------------------------------------------------------------- Yahoo Sports consensus (FantasyPros partner API)
+# Yahoo's own weekly ranking articles use this consensus of the five Yahoo Sports Fantasy analysts.
+YAHOO_FILTERS = "9:317:747:7604:7666"
+YAHOO_EXPERTS = frozenset({"9", "317", "747", "7604", "7666"})
+YAHOO_MIN = {"FLX": 80, "TE": 25, "QB": 15, "K": 10, "DST": 10}
+# Internal page keys match FantasyPros so the same lookup rules apply.
+YAHOO_PAGES = (
+    ("FLX", "HALF", "half-point-ppr-flex"),
+    ("FLX", "PPR", "ppr-flex"),
+    ("TE", "HALF", "half-point-ppr-te"),
+    ("TE", "PPR", "ppr-te"),
+    ("QB", "HALF", "qb"),
+    ("K", "HALF", "k"),
+    ("DST", "HALF", "dst"),
+)
+
+
+def yahoo_url(season, week, position, scoring):
+    return ("https://partners.fantasypros.com/api/v1/consensus-rankings.php"
+            "?sport=NFL&year=%s&week=%s&position=%s&scoring=%s&filters=%s"
+            % (season, week, position, scoring, YAHOO_FILTERS))
+
+
+def parse_yahoo(d, week, season, position, scoring, minimum):
+    """Players from one Yahoo Sports consensus payload. Raises if the payload is the wrong week, year, scoring, or expert set."""
+    if not isinstance(d, dict):
+        raise RuntimeError("Yahoo consensus payload is not an object")
+    if str(d.get("week")) != str(week):
+        raise RuntimeError("Yahoo consensus is on week %s, not %s" % (d.get("week"), week))
+    year = d.get("year")
+    if year is not None and str(year) != str(season):
+        raise RuntimeError("Yahoo consensus year is %s, not %s" % (year, season))
+    got_pos = str(d.get("position_id") or "").upper()
+    if got_pos and got_pos != str(position).upper():
+        raise RuntimeError("Yahoo consensus position is %s, not %s" % (got_pos, position))
+    got_scoring = str(d.get("scoring") or "").upper()
+    if position in ("FLX", "TE") and got_scoring and got_scoring != str(scoring).upper():
+        raise RuntimeError("Yahoo consensus scoring is %s, not %s" % (got_scoring, scoring))
+    filters = {x.strip() for x in str(d.get("filters") or "").replace(":", ",").split(",") if x.strip()}
+    experts = d.get("total_experts")
+    if filters and filters != YAHOO_EXPERTS:
+        raise RuntimeError("Yahoo consensus filters are %s, not the five Yahoo Sports analysts" % (d.get("filters"),))
+    if experts is not None and int(experts) != 5:
+        raise RuntimeError("Yahoo consensus has %s experts, not 5" % experts)
+    if not filters and experts is None:
+        raise RuntimeError("Yahoo consensus did not name the Yahoo Sports analysts")
+    players = d.get("players") or []
+    if len(players) < minimum:
+        raise RuntimeError("only %d players" % len(players))
+    return players
+
+
+def fetch_yahoo(season, week):
+    """Return {page: players} for Yahoo Sports weekly consensus ranks.
+
+    Best League uses HALF; ZBT, Oopsilons, and SpaceX use PPR. QB, K, and DST
+    ranks do not change with reception scoring. Pages that fail are omitted.
+    """
+    out = {}
+    for position, scoring, page in YAHOO_PAGES:
+        try:
+            d = get_json(yahoo_url(season, week, position, scoring), timeout=90)
+            out[page] = parse_yahoo(d, week, season, position, scoring, YAHOO_MIN[position])
+        except Exception as e:  # noqa: BLE001
+            log("  Yahoo consensus %s %s unavailable: %s" % (position, scoring, e))
+    return out
 
 
 # ---------------------------------------------------------------- game lines (ESPN public scoreboard, DraftKings odds)

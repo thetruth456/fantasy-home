@@ -43,40 +43,40 @@
         }
       },
       "STARTERS": [
-        {"slot": "WR1", "name": "Riley Sample", "pos": "WR", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "14.2", "pn": 14.2, "pp": 16.4, "fp": "12", "rush": "\u2014", "rec": "71.5", "recs": "5.5", "atd": "-115", "atdr": "", "wx": "42\u00b0F, 11 mph, Snow, Green Bay", "sos": 1.25},
-        {"slot": "K", "name": "Alex Sample", "pos": "K", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "8.5", "pn": 8.5, "pp": null, "fp": "K1", "rush": "\u2014", "rec": "\u2014", "recs": "\u2014", "atd": "\u2014", "atdr": "", "wx": "(dome)"}
+        {"slot": "WR1", "name": "Riley Sample", "pos": "WR", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "14.2", "pn": 14.2, "pp": 16.4, "fp": "12", "yh": "11", "rush": "\u2014", "rec": "71.5", "recs": "5.5", "atd": "-115", "atdr": "", "wx": "42\u00b0F, 11 mph, Snow, Green Bay", "sos": 1.25},
+        {"slot": "K", "name": "Alex Sample", "pos": "K", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "8.5", "pn": 8.5, "pp": null, "fp": "K1", "yh": "K2", "rush": "\u2014", "rec": "\u2014", "recs": "\u2014", "atd": "\u2014", "atdr": "", "wx": "(dome)"}
       ],
       "BENCH": [
         {"slot": "BN", "name": "Blake Sample", "pos": "K", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "\u2014", "rush": "\u2014", "rec": "\u2014", "recs": "\u2014", "atd": "\u2014", "atdr": "", "wx": "Bye"}
       ],
       "WAIVER": [
-        {"slot": "WAIVER", "name": "Casey Sample", "pos": "WR", "team": "SEA", "opp": "vs ARI (Sun)", "status": "Questionable", "proj": "11.0", "pn": 11, "pp": 10.2, "fp": "40", "rush": "\u2014", "rec": "48", "recs": "4", "atd": "+140", "atdr": "", "wx": "\u2014"}
+        {"slot": "WAIVER", "name": "Casey Sample", "pos": "WR", "team": "SEA", "opp": "vs ARI (Sun)", "status": "Questionable", "proj": "11.0", "pn": 11, "pp": 10.2, "fp": "40", "yh": "35", "rush": "\u2014", "rec": "48", "recs": "4", "atd": "+140", "atdr": "", "wx": "\u2014"}
       ],
       "DEFENSE": [
-        {"slot": "DEF", "name": "MIN D/ST", "pos": "DEF", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "7.2", "pn": 7.2, "pp": 8.1, "fp": "DEF4", "wx": "(dome)", "total": 43.5, "spread": -2.5, "opptot": 20.5, "sos": 1.1},
-        {"slot": "WAIVER", "name": "GB D/ST", "pos": "DEF", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "6.0", "pn": 6, "pp": 5.4, "fp": "DEF11", "wx": "no forecast", "total": 43.5, "spread": 2.5, "opptot": 23.0}
+        {"slot": "DEF", "name": "MIN D/ST", "pos": "DEF", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "7.2", "pn": 7.2, "pp": 8.1, "fp": "DEF4", "yh": "DEF3", "wx": "(dome)", "total": 43.5, "spread": -2.5, "opptot": 20.5, "sos": 1.1},
+        {"slot": "WAIVER", "name": "GB D/ST", "pos": "DEF", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "6.0", "pn": 6, "pp": 5.4, "fp": "DEF11", "yh": "DEF9", "wx": "no forecast", "total": 43.5, "spread": 2.5, "opptot": 23.0}
       ],
       "QBS": [
-        {"slot": "QB", "name": "Quinn Sample", "pos": "QB", "team": "KC", "opp": "vs LV (Sun)", "status": "Healthy", "proj": "18.4", "pn": 18.4, "pp": 17.2, "fp": "QB1", "py": "275.5", "pt": "1.5", "rush": "22.5", "ints": "0.5", "atd": "-150", "atdr": "", "wx": "(dome)", "sos": 1.05},
-        {"slot": "BN", "name": "River Sample", "pos": "QB", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "QB18", "py": "\u2014", "pt": "\u2014", "rush": "\u2014", "ints": "\u2014", "atd": "\u2014", "wx": "Bye"},
-        {"slot": "WAIVER", "name": "Avery Sample", "pos": "QB", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "16.1", "pn": 16.1, "pp": 15.4, "fp": "QB12", "py": "240", "pt": "1.5", "rush": "18", "ints": "0.5", "atd": "+120", "atdr": "+110 to +140", "wx": "42\u00b0F, 11 mph, Snow", "sos": 0.88}
+        {"slot": "QB", "name": "Quinn Sample", "pos": "QB", "team": "KC", "opp": "vs LV (Sun)", "status": "Healthy", "proj": "18.4", "pn": 18.4, "pp": 17.2, "fp": "QB1", "yh": "QB2", "py": "275.5", "pt": "1.5", "rush": "22.5", "ints": "0.5", "atd": "-150", "atdr": "", "wx": "(dome)", "sos": 1.05},
+        {"slot": "BN", "name": "River Sample", "pos": "QB", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "QB18", "yh": "QB16", "py": "\u2014", "pt": "\u2014", "rush": "\u2014", "ints": "\u2014", "atd": "\u2014", "wx": "Bye"},
+        {"slot": "WAIVER", "name": "Avery Sample", "pos": "QB", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "16.1", "pn": 16.1, "pp": 15.4, "fp": "QB12", "yh": "QB10", "py": "240", "pt": "1.5", "rush": "18", "ints": "0.5", "atd": "+120", "atdr": "+110 to +140", "wx": "42\u00b0F, 11 mph, Snow", "sos": 0.88}
       ],
       "TES": [
-        {"slot": "TE", "name": "Harper Sample", "pos": "TE", "team": "ARI", "opp": "vs SEA (Sun)", "status": "Healthy", "proj": "14.8", "pn": 14.8, "pp": 15.1, "fp": "TE1", "rush": "\u2014", "rec": "68.5", "recs": "6.5", "atd": "-120", "atdr": "", "wx": "(dome)", "sos": 1.12},
-        {"slot": "BN", "name": "Indigo Sample", "pos": "TE", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "TE22", "rush": "\u2014", "rec": "\u2014", "recs": "\u2014", "atd": "\u2014", "wx": "Bye"},
-        {"slot": "WAIVER", "name": "Jules Sample", "pos": "TE", "team": "TEN", "opp": "at LV (Sun)", "status": "Healthy", "proj": "8.1", "pn": 8.1, "pp": 8.4, "fp": "TE13", "rush": "\u2014", "rec": "32.5", "recs": "3.5", "atd": "+140", "atdr": "+130 to +155", "wx": "48\u00b0F, 9 mph, Clear", "sos": 0.94}
+        {"slot": "TE", "name": "Harper Sample", "pos": "TE", "team": "ARI", "opp": "vs SEA (Sun)", "status": "Healthy", "proj": "14.8", "pn": 14.8, "pp": 15.1, "fp": "TE1", "yh": "TE2", "rush": "\u2014", "rec": "68.5", "recs": "6.5", "atd": "-120", "atdr": "", "wx": "(dome)", "sos": 1.12},
+        {"slot": "BN", "name": "Indigo Sample", "pos": "TE", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "TE22", "yh": "TE20", "rush": "\u2014", "rec": "\u2014", "recs": "\u2014", "atd": "\u2014", "wx": "Bye"},
+        {"slot": "WAIVER", "name": "Jules Sample", "pos": "TE", "team": "TEN", "opp": "at LV (Sun)", "status": "Healthy", "proj": "8.1", "pn": 8.1, "pp": 8.4, "fp": "TE13", "yh": "TE11", "rush": "\u2014", "rec": "32.5", "recs": "3.5", "atd": "+140", "atdr": "+130 to +155", "wx": "48\u00b0F, 9 mph, Clear", "sos": 0.94}
       ],
       "KICKERS": [
-        {"slot": "K", "name": "Alex Sample", "pos": "K", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "8.5", "pn": 8.5, "pp": 9.2, "fp": "K1", "fg": "1.5", "kp": "7.5", "wx": "(dome)", "sos": 0.9},
+        {"slot": "K", "name": "Alex Sample", "pos": "K", "team": "MIN", "opp": "vs BUF (Mon)", "status": "Healthy", "proj": "8.5", "pn": 8.5, "pp": 9.2, "fp": "K1", "yh": "K2", "fg": "1.5", "kp": "7.5", "wx": "(dome)", "sos": 0.9},
         {"slot": "BN", "name": "Blake Sample", "pos": "K", "team": "TEN", "opp": "BYE", "status": "Bye", "proj": "0.0", "pn": 0, "pp": null, "fp": "\u2014", "wx": "Bye"},
-        {"slot": "WAIVER", "name": "Cameron Sample", "pos": "K", "team": "IND", "opp": "vs DAL (Sun)", "status": "Healthy", "proj": "9.4", "pn": 9.4, "pp": null, "fp": "K2", "fg": "\u2014", "kp": "8.5", "wx": "49\u00b0F, 7 mph, Clear (roof ?)"},
-        {"slot": "WAIVER", "name": "Drew Sample", "pos": "K", "team": "LAC", "opp": "vs HOU (Sun)", "status": "Healthy", "proj": "8.8", "pn": 8.8, "pp": null, "fp": "K3", "wx": "72\u00b0F, 6 mph, Clear (covered)"},
-        {"slot": "WAIVER", "name": "Eden Sample", "pos": "K", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "8.1", "pn": 8.1, "pp": null, "fp": "K4", "wx": "42\u00b0F, 11 mph, Snow"},
-        {"slot": "WAIVER", "name": "Finley Sample", "pos": "K", "team": "ATL", "opp": "vs CIN (Sun)", "status": "Healthy", "proj": "7.6", "pn": 7.6, "pp": null, "fp": "K6", "wx": "57\u00b0F, 9 mph, Rain 40% (roof ?), Madrid"},
-        {"slot": "WAIVER", "name": "Gray Sample", "pos": "K", "team": "NO", "opp": "vs CLE (Sun)", "status": "Played", "proj": "11.0 final", "pn": 11, "pp": null, "fp": "K8", "wx": "(dome)"},
-        {"slot": "WAIVER", "name": "Harper Sample", "pos": "K", "team": "BAL", "opp": "vs JAX (Thu)", "status": "Played", "proj": "9.0 final", "pn": 9, "pp": null, "fp": "K9", "wx": "71\u00b0F, 5 mph, Overcast (final)"},
-        {"slot": "WAIVER", "name": "Indigo Sample", "pos": "K", "team": "KC", "opp": "vs NYJ (Sun)", "status": "Healthy", "proj": "7.2", "pn": 7.2, "pp": null, "fp": "K10", "wx": "55\u00b0F, 10 mph, Clear (kickoff)"},
-        {"slot": "WAIVER", "name": "Jules Sample", "pos": "K", "team": "PHI", "opp": "vs NYG (Sun)", "status": "Healthy", "proj": "6.4", "pn": 6.4, "pp": null, "fp": "K14", "wx": "no obs"}
+        {"slot": "WAIVER", "name": "Cameron Sample", "pos": "K", "team": "IND", "opp": "vs DAL (Sun)", "status": "Healthy", "proj": "9.4", "pn": 9.4, "pp": null, "fp": "K2", "yh": "K3", "fg": "\u2014", "kp": "8.5", "wx": "49\u00b0F, 7 mph, Clear (roof ?)"},
+        {"slot": "WAIVER", "name": "Drew Sample", "pos": "K", "team": "LAC", "opp": "vs HOU (Sun)", "status": "Healthy", "proj": "8.8", "pn": 8.8, "pp": null, "fp": "K3", "yh": "K4", "wx": "72\u00b0F, 6 mph, Clear (covered)"},
+        {"slot": "WAIVER", "name": "Eden Sample", "pos": "K", "team": "GB", "opp": "at MIN (Sun)", "status": "Healthy", "proj": "8.1", "pn": 8.1, "pp": null, "fp": "K4", "yh": "K5", "wx": "42\u00b0F, 11 mph, Snow"},
+        {"slot": "WAIVER", "name": "Finley Sample", "pos": "K", "team": "ATL", "opp": "vs CIN (Sun)", "status": "Healthy", "proj": "7.6", "pn": 7.6, "pp": null, "fp": "K6", "yh": "K7", "wx": "57\u00b0F, 9 mph, Rain 40% (roof ?), Madrid"},
+        {"slot": "WAIVER", "name": "Gray Sample", "pos": "K", "team": "NO", "opp": "vs CLE (Sun)", "status": "Played", "proj": "11.0 final", "pn": 11, "pp": null, "fp": "K8", "yh": "K8", "wx": "(dome)"},
+        {"slot": "WAIVER", "name": "Harper Sample", "pos": "K", "team": "BAL", "opp": "vs JAX (Thu)", "status": "Played", "proj": "9.0 final", "pn": 9, "pp": null, "fp": "K9", "yh": "K9", "wx": "71\u00b0F, 5 mph, Overcast (final)"},
+        {"slot": "WAIVER", "name": "Indigo Sample", "pos": "K", "team": "KC", "opp": "vs NYJ (Sun)", "status": "Healthy", "proj": "7.2", "pn": 7.2, "pp": null, "fp": "K10", "yh": "K11", "wx": "55\u00b0F, 10 mph, Clear (kickoff)"},
+        {"slot": "WAIVER", "name": "Jules Sample", "pos": "K", "team": "PHI", "opp": "vs NYG (Sun)", "status": "Healthy", "proj": "6.4", "pn": 6.4, "pp": null, "fp": "K14", "yh": "K13", "wx": "no obs"}
       ],
       "KEEPERS": [
         {"rk": 1, "name": "Quinn Sample", "pos": "WR", "nfl": "GB", "owner": "North Sample", "cost": 9, "how": "Rd 15", "years_left": 2, "ros": 8, "prosr": "WR3", "pts": 142.4, "prank": "WR6", "value": 6.4},

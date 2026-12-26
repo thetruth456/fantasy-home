@@ -13,6 +13,7 @@ A GitHub Action runs `python tools/update.py` on a GitHub-hosted runner, rewrite
 | Waiver list (about 10, at least 2 WR and 2 RB, at most 14) | Sleeper free agents ranked by prop-implied pts | `WAIVER` rows |
 | Props and prop-implied pts (rush and receiving yards, receptions, and anytime-TD probability, using each league's own scoring settings) | Fieldwork | `pp` and the line columns |
 | FP rank (flex rank for RB/WR/TE, position rank for QB/K/DEF, and TE position rank on the Waiver TEs table) | FantasyPros consensus | `fp` |
+| Yahoo rank (same flex vs position convention as FP rank; half PPR for Best League, full PPR for the others) | Yahoo Sports consensus via FantasyPros partner API, five Yahoo Sports Fantasy analysts | `yh` |
 | Game total and spread (Defense table) | ESPN scoreboard API (DraftKings lines) | `total`, `spread`, `opptot` on `DEFENSE` rows |
 | Defense table: your DEF, then the next 8 best unrostered DEF by Sleeper projection | Sleeper, FantasyPros `dst`, ESPN | `DEFENSE` rows |
 | Kicker table: your K, then the best available unrostered K, up to 10 | Sleeper projections scored with that league's kicking settings, PrizePicks FG-made and kicking-points over/unders, FantasyPros `k` | `KICKERS` rows |
@@ -37,7 +38,7 @@ The game window is Pacific time (`America/Los_Angeles`), inclusive to the minute
 
 Previous hourly window, for a revert: Saturday 1:00 PM PT through Sunday 10:59 AM PT only (`legacy_weekend_window` in `tools/gameday.py`). Thursday, Sunday afternoon and night, and Monday night were not hourly.
 
-`.github/workflows/update.yml` still has cron `17 * * * *` (every hour at minute 17 UTC) plus `47 14 * * *` and `47 20 * * *` (about 6:47 AM and 12:47 PM PT in winter), and manual `workflow_dispatch`. Those runs still refresh on the gate above. A scheduled run inside the window also kickstarts the loop if it is not already going. `FORCE=true` (the workflow's `force` input, which the site button sets) skips the gate. The Refresh everything button still dispatches `update.yml`. The Refresh button on Power Rankings and Luck still dispatches `.github/workflows/rankings.yml`.
+`.github/workflows/update.yml` still has cron `17 * * * *` (every hour at minute 17 UTC) plus `47 14 * * *` and `47 20 * * *` (about 6:47 AM and 12:47 PM PT in winter), and manual `workflow_dispatch`. Those runs still refresh on the gate above. A push to `main` that changes generator, page, or that workflow file skips the gate and refreshes immediately, so a merge does not wait for the next cron. The push path list is the code, HTML, CSS, and renderer files; generated `*-report.js` and `*-data.js` files are left out, and a push whose actor is `github-actions[bot]` is skipped, so the workflow's own data commits cannot start another run. A scheduled run inside the window also kickstarts the loop if it is not already going. `FORCE=true` (the workflow's `force` input, which the site button sets, and every qualifying code push) skips the gate. The Refresh everything button still dispatches `update.yml`. The Refresh button on Power Rankings and Luck still dispatches `.github/workflows/rankings.yml`.
 
 Power rankings and luck (`tools/podcast.py --league all`, then `tools/power.py --league all`) run when their own gate says yes. The update.yml job timeout is 40 minutes. The loop hands off before 6 hours.
 
@@ -63,6 +64,7 @@ Each league has a Kickers table below Defense: your kickers (starter, then bench
 * Sleeper proj is the Sleeper stat line scored with this league's kicking settings (extra points, field-goal distance buckets, and miss penalties when the league has them). Sleeper publishes 50+ makes as one bucket. A league that pays a higher rate for 60+ is scored at its 50-59 rate for that bucket, because the 60+ share is not published. A played stat line that has only a total with no distance buckets cannot be re-scored; that final is not filled in by guessing.
 * Fieldwork does not post kicker markets. FG made and Kicking pts are the PrizePicks two-way over/under (standard line). Alternate "demon" and "goblin" prices, and over-only prices, are not used. Kicking points are 3 per field goal and 1 per extra point. When both lines are posted, extra points are kicking points minus 3 times field goals, and the field-goal line is spread across Sleeper's distance mix, then scored with this league's settings. A single line scales that Sleeper shape so the posted stat matches. Miss penalties are not in the markets and are not deducted. If a line is missing, or the two lines cannot be field goals and extra points, or Sleeper has no distance mix for an uneven league, that cell is a dash.
 * FP rank is the FantasyPros weekly kicker rank (`k.php`), colored inside this table only.
+* Yahoo rank is the Yahoo Sports weekly kicker consensus, colored inside this table only.
 
 ### Waiver QBs
 
@@ -73,6 +75,7 @@ Each league has a Waiver QBs table below Kickers: your quarterbacks (starter, th
 * Sleeper proj is the Sleeper stat line scored with this league's settings. Prop-implied pts uses only the posted Fieldwork lines, scored with this league's own rates: passing yards at `pass_yd`, passing TDs at `pass_td`, interceptions at `pass_int`, rushing yards at `rush_yd`, and the anytime-TD probability at `rush_td` (the quarterback scoring the touchdown, not throwing it). A missing line is left out. It is not filled in as zero, and the cell is a dash. Fumbles and yardage bonuses are not in these lines. The skill-player formula (0.1 per yard, 1 per reception, 6 times the anytime-TD probability) is not used for this column.
 * Pass yds, Pass TDs, Rush yds and Int are the Fieldwork consensus lines. Anytime TD is the DraftKings price, with the range across books when they differ, the same cell the other tables use.
 * FP rank is the FantasyPros weekly quarterback rank (`qb.php`), colored inside this table only.
+* Yahoo rank is the Yahoo Sports weekly quarterback consensus, colored inside this table only.
 
 ### Waiver TEs
 
@@ -83,6 +86,7 @@ Each league has a Waiver TEs table below Waiver QBs and above Starters: your tig
 * Sleeper proj is the Sleeper stat line scored with this league's settings. Prop-implied pts uses the posted Fieldwork lines, scored with this league's own rates: rushing yards, receiving yards, receptions (half PPR or full PPR, plus `bonus_rec_te` when the league has one), and the anytime-TD probability at the receiving-TD rate. A missing line is left out. It is not filled in as zero, and the cell is a dash.
 * Rush yds, Rec yds and Rec are the Fieldwork consensus lines. Anytime TD is the DraftKings price, with the range across books when they differ, the same cell the other tables use.
 * FP rank is the FantasyPros weekly tight-end rank (`half-point-ppr-te.php` for Best League, `ppr-te.php` for the others), colored inside this table only.
+* Yahoo rank is the Yahoo Sports weekly tight-end consensus for the same scoring, colored inside this table only.
 
 ### Top keepers (Best League and Oopsilons only)
 
@@ -114,7 +118,7 @@ FORCE=true FH_OUT_DIR=/tmp/out python tools/update.py   # write elsewhere (testi
 FH_NOW=2026-10-25T17:00:00Z python tools/update.py      # pretend it is another time (test the gate)
 ```
 
-Requires Python 3.9+ (`pip install -r tools/requirements.txt` gives zoneinfo data and `cryptography`). The weekly report also needs `FH_REPORT_PASSWORD` (the existing repository secret). There is no weather API key. The run needs HTTPS to Sleeper, Fieldwork, FantasyPros, ESPN, `api.open-meteo.com`, and `partner-api.prizepicks.com` (kicker over/unders). An unrecognized stadium may also call OpenStreetMap Nominatim once; a miss stays a dash. `.cache/` (Sleeper players dump, about 10 MB, refreshed daily, plus a short-lived weather cache) is git-ignored.
+Requires Python 3.9+ (`pip install -r tools/requirements.txt` gives zoneinfo data and `cryptography`). The weekly report also needs `FH_REPORT_PASSWORD` (the existing repository secret). There is no weather API key. The run needs HTTPS to Sleeper, Fieldwork, FantasyPros, `partners.fantasypros.com` (Yahoo Sports consensus), ESPN, `api.open-meteo.com`, and `partner-api.prizepicks.com` (kicker over/unders). An unrecognized stadium may also call OpenStreetMap Nominatim once; a miss stays a dash. `.cache/` (Sleeper players dump, about 10 MB, refreshed daily, plus a short-lived weather cache) is git-ignored.
 
 ```
 FH_REPORT_PASSWORD='…' FORCE=true python tools/update.py
@@ -130,7 +134,7 @@ python tools/seal.py check
 
 ## Buttons in the header
 
-* **Refresh everything**: the single header button. It triggers the GitHub Actions update (rosters, Sleeper projections, props, FantasyPros ranks) and then reloads the data. Needs a one-time fine-grained token (stored only in the browser).
+* **Refresh everything**: the single header button. It triggers the GitHub Actions update (rosters, Sleeper projections, props, FantasyPros ranks, Yahoo ranks) and then reloads the data. Needs a one-time fine-grained token (stored only in the browser).
 * **Refresh everything**: asks GitHub to run the update workflow now (`force=true`), waits for it to finish, reloads the four data files and redraws without reloading the page.
   * First click shows a one-time setup: create a fine-grained personal access token at https://github.com/settings/personal-access-tokens/new with Repository access: only `fantasy-home`, and Repository permissions: Actions: Read and write. Paste it into the panel.
   * The token is stored only in this browser's localStorage under `fh_gh_token`. It is never in the repo. "Forget GitHub token" removes it.
@@ -177,12 +181,12 @@ Only the weekly reports (rosters, lineups, waivers) are behind a password. The w
 * `style.css`, `lock.js` (password gate and decryption), `report-core.js` (renders the tables and text), `refresh.js` (Refresh everything), `refresh-rank.js` (Refresh on Power Rankings and Luck).
 * `podcast.js` (sub-tabs, luck report), `power.js` (Power Rankings and odds charts), `playoffs.js` (playoff history and schedule outlook); data: `<key>-podcast-data.js`, `<key>-power-data.js`, `<key>-playoff-data.js` (plaintext snapshots from `tools/podcast.py` / `tools/power.py` / `tools/playoffs.py`).
 * `*-report.js`: generated data files. Do not edit by hand; changes are overwritten by the next run.
-* `tools/`: `update.py` (orchestration and gate), `sources.py` (Sleeper, Fieldwork, FantasyPros, ESPN fetchers), `build.py` (scoring, props, ranks, waiver list, text), `keepers.py` (Best League and Oopsilons top-keeper table), `overrides.json`.
+* `tools/`: `update.py` (orchestration and gate), `sources.py` (Sleeper, Fieldwork, FantasyPros, Yahoo Sports consensus, ESPN fetchers), `build.py` (scoring, props, ranks, waiver list, text), `keepers.py` (Best League and Oopsilons top-keeper table), `overrides.json`.
 * `.github/workflows/update.yml`: the hourly schedule for weekly reports and for power rankings and luck. `.github/workflows/rankings.yml`: on-demand power rankings and luck.
 
 ## Week roll-over
 
-Nothing to do by hand. Sleeper switches `week` on its own (around Tuesday). Until Fieldwork and FantasyPros publish the new week, the props and FP cells show dashes (the log says so); the next hourly or daily run fills them in. To keep a copy of an old week, copy the league page to `weeks/<league>-week<N>.html` before it rolls (optional).
+Nothing to do by hand. Sleeper switches `week` on its own (around Tuesday). Until Fieldwork, FantasyPros, and the Yahoo Sports consensus publish the new week, the props, FP, and Yahoo cells show dashes (the log says so); the next hourly or daily run fills them in. To keep a copy of an old week, copy the league page to `weeks/<league>-week<N>.html` before it rolls (optional).
 
 ## Setup checklist (once)
 
