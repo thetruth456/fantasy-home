@@ -710,6 +710,51 @@ FLEX_OK = {"FLEX": ("RB", "WR", "TE"), "WRRB_FLEX": ("RB", "WR"), "REC_FLEX": ("
 NO_PLAY = ("Out", "IR", "Bye", "Suspended", "Sus", "PUP", "NA")
 
 
+def _slot_ok(pos, typ):
+    """True when this player position can occupy that roster slot."""
+    return pos in FLEX_OK.get(typ, (typ,))
+
+
+def _lineup_assignable(players, slots):
+    """True when every slot can be filled by a distinct eligible player.
+
+    Uses bipartite matching so FLEX / SUPER_FLEX reshuffles count: a WR can
+    replace an RB in an RB slot when another RB can move into FLEX.
+    """
+    n, m = len(slots), len(players)
+    if n == 0:
+        return True
+    match_p = [-1] * m
+
+    def dfs(si, seen):
+        typ = slots[si][1]
+        for pi, p in enumerate(players):
+            if pi in seen or not _slot_ok(p.get("pos"), typ):
+                continue
+            seen.add(pi)
+            if match_p[pi] < 0 or dfs(match_p[pi], seen):
+                match_p[pi] = si
+                return True
+        return False
+
+    filled = 0
+    for si in range(n):
+        if dfs(si, set()):
+            filled += 1
+    return filled == n
+
+
+def _can_replace(cur, outgoing, incoming, slot_typ):
+    """True when `incoming` can take a legal starting slot after `outgoing` sits.
+
+    The remaining current starters plus the incoming player must still fill the
+    slots those current starters occupy. A WR cannot replace a DEF.
+    """
+    remaining = [x for x in cur if x is not outgoing] + [incoming]
+    filled = [(r["slot"], slot_typ.get(r["slot"], r["slot"])) for r in cur]
+    return _lineup_assignable(remaining, filled)
+
+
 def lineup_check(st, bn, labels, rp, starters):
     """Is the current lineup the best legal one? Best lineup = Sleeper projection (the report's 'Sleeper proj' column).
     A swap is flagged only on the report's own rule: the bench player is ahead on BOTH projection and prop-implied points
@@ -744,17 +789,22 @@ def lineup_check(st, bn, labels, rp, starters):
     ins = [r for r in best if all(r is not x for x in cur)]
     outs = [r for r in cur if all(r is not x for x in best)]
     ins.sort(key=lambda r: -r["pn"]); outs.sort(key=val)
+    slot_typ = {lab: typ for lab, typ in zip(labels, rp)}
     swaps = []
     if best_tot - cur_tot > 0.05:
         for r in ins:
-            o = next((x for x in outs if x["pos"] == r["pos"]), outs[0] if outs else None)
+            # Pair only with a starter this player can legally replace under the
+            # league's slots (same position first, then any eligible slot / flex).
+            eligible = [x for x in outs if _can_replace(cur, x, r, slot_typ)]
+            same = [x for x in eligible if x["pos"] == r["pos"]]
+            o = (same or eligible or [None])[0]
             if o is not None:
                 outs.remove(o)
                 if o["status"] not in NO_PLAY and not (r["pn"] > o["pn"] and (r["pp"] is None or o["pp"] is None or r["pp"] > o["pp"])):
                     continue  # ahead on projection only: the report's advice keeps the starter
                 why = o["status"] if o["status"] in NO_PLAY else "%.1f" % o["pn"]
                 swaps.append("start %s (%.1f) over %s (%s)" % (r["name"], r["pn"], o["name"], why))
-            else:
+            elif empty:
                 swaps.append("start %s (%.1f) in an empty slot" % (r["name"], r["pn"]))
     issues = []
     for r in cur:
@@ -1081,7 +1131,7 @@ NOTES_STD = ["Projections: Sleeper (Rotowire feed) re-scored to this league's se
              "Kickers: your kickers, then the best available unrostered kickers, up to 10 (same availability rules as the waiver list). Sleeper proj uses this league's kicking settings. FG made and kicking points are the PrizePicks two-way over/under (standard line only; alternate and over-only prices are ignored). Kicking points mean 3 per field goal and 1 per extra point. When both lines are posted, extra points are kicking points minus 3 times field goals, and field goals are spread with Sleeper's distance mix. One line scales that Sleeper shape so the posted stat matches. Misses are not in the markets and are not deducted. A dash means the line was not posted, or scoring it would require a guess. Sleeper's 50+ makes are one bucket; a league that pays more for 60+ is scored at its 50-59 rate for that bucket.",
              "Quarterbacks: your quarterbacks, then every available unrostered quarterback Sleeper projects above zero, plus any with a posted passing line (same availability rules as the waiver list; no top-N cutoff). A zero projection with no passing line is left off. Pass yds, pass TDs, rush yds and interceptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings: passing yards at pass_yd, passing TDs at pass_td, interceptions at pass_int, rushing yards at rush_yd, and the anytime-TD probability at rush_td (the quarterback scoring, not throwing). A missing line is left out, not filled in as zero. Fumbles and yardage bonuses are not in these lines.",
              "Tight ends: your tight ends, then the 12 best available unrostered tight ends by Sleeper projection (same availability rules as the waiver list). A zero projection with no receiving line is left off. Rush yds, rec yds and receptions are the Fieldwork consensus lines. Anytime TD is the same DraftKings price as the other tables. Prop-implied pts scores the posted lines with this league's settings, including half PPR or full PPR and any TE reception premium. A missing line is left out, not filled in as zero. FP rank is the FantasyPros weekly TE rank for this league's scoring. Yahoo rank is the Yahoo Sports weekly TE consensus for this league's scoring.",
-             "Yahoo rank: Yahoo Sports weekly consensus from the five Yahoo Sports Fantasy analysts (Scott Pianowski, Justin Boone, Matt Harmon, Joel Smyth, Hayden Winks), served by FantasyPros. Flex rank for RB, WR and TE (half PPR for Best League, full PPR for the others), and position rank for QB, K and DEF. The Waiver TEs table uses the TE position rank. A dash means unranked.",
+             "Yahoo rank: Yahoo Sports weekly consensus from the five Yahoo Sports Fantasy analysts (Scott Pianowski, Justin Boone, Matt Harmon, Joel Smyth, Hayden Winks), served by FantasyPros. The ranking is used once at least three of those five have published; when fewer than five have published, the column header shows the count, for example Yahoo (4/5). Flex rank for RB, WR and TE (half PPR for Best League, full PPR for the others), and position rank for QB, K and DEF. The Waiver TEs table uses the TE position rank. A dash means unranked.",
              "Game lines (total and spread) for the Defense table: ESPN (DraftKings).",
              "Weather: Open-Meteo hourly forecast at the kickoff hour at the stadium on the ESPN schedule, including neutral and international sites (the home city's weather is not assumed). (dome) is a confirmed fixed roof and is not an outdoor forecast. (roof ?) is a retractable roof; the numbers are outdoor, and the roof may be closed. (covered) is SoFi's fixed canopy: outdoor temperature and wind, and precipitation may not reach the field. (indoor ?) is an unrecognized indoor building, with no outdoor numbers. (final) has been played; (kickoff) is in progress. Bye, no forecast (past the 16-day horizon), no obs, and a dash were not filled in.",
              "Lines and forecasts can move before kickoff; re-check before lock."]

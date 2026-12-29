@@ -5,6 +5,9 @@ var DCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","F
 var KCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Yahoo rank","Status","FG made","Kicking pts","Weather","Playoff SOS"];
 var QCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Yahoo rank","Status","Pass yds line","Pass TD line","Rush yds line","Int line","Anytime TD (DK)","Weather","Playoff SOS"];
 var SLOT={BN:"Bench",WAIVER:"FA"};
+var YH_HEAD="Yahoo rank";
+function yhCols(cols){return cols.map(function(c){return c==="Yahoo rank"?YH_HEAD:c})}
+function yhHead(M){var n=M&&M.sources&&M.sources.yahoo_experts;n=typeof n==="number"?n:parseInt(n,10);if(n>=1&&n<5)return "Yahoo ("+n+"/5)";return "Yahoo rank"}
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
 function pill(t,c){return '<span class="pill '+c+'">'+esc(t)+'</span>'}
 function byPP(a,b){var x=(b.pp==null?-1:b.pp)-(a.pp==null?-1:a.pp);return x||b.pn-a.pn}
@@ -20,7 +23,7 @@ function wxCell(p){return esc(p.wx||"\u2014")}
 function sosVal(p){return typeof p.sos==="number"&&isFinite(p.sos)?p.sos:null}
 function sosCell(p,m){var v=sosVal(p);if(v===null)return "\u2014";var t=m&&m[p.name];var s=v.toFixed(2);return t?pill(s,t):esc(s)}
 function tr(cells,cols){var w=cols.indexOf("Weather");return "<tr>"+cells.map(function(c,i){return "<td"+(i===w?' class="wx"':"")+">"+c+"</td>"}).join("")+"</tr>"}
-function table(items){var tm=tiers(items),fm=tiersBy(items,fpVal,true),ym=tiersBy(items,yhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+COLS.map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
+function table(items){var tm=tiers(items),fm=tiersBy(items,fpVal,true),ym=tiersBy(items,yhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+yhCols(COLS).map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
 items.forEach(function(it){var p=it.p,t=tm[p.name];var pp=(p.pp===null||!t)?"\u2014":pill(p.pp.toFixed(1),t);var td=p.atd==="\u2014"?"\u2014":p.atdr?p.atd+" ("+p.atdr+")":p.atd;
 var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,projCell(p),rankCell(p.fp,fm,p.name),rankCell(p.yh,ym,p.name),statusCell(p.status),esc(p.rush),esc(p.rec),esc(p.recs),esc(td),wxCell(p),sosCell(p,sm)];
 h+=tr(cells,COLS)});
@@ -29,14 +32,14 @@ function dfpVal(p){var m=/^DEF(\d+)$/.exec(String(p.fp));return m?parseInt(m[1],
 function dyhVal(p){var m=/^DEF(\d+)$/.exec(String(p.yh||""));return m?parseInt(m[1],10):null}
 function num1(v){return v==null?"\u2014":(Math.round(v*10)/10).toFixed(1)}
 function spreadTxt(v){return v==null?"\u2014":v===0?"PK":(v>0?"+":"")+v}
-function dtable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,dfpVal,true),ym=tiersBy(items,dyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+DCOLS.map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
+function dtable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,dfpVal,true),ym=tiersBy(items,dyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+yhCols(DCOLS).map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
 items.forEach(function(it){var p=it.p,t=tm[p.name];var pp=(p.pp==null||!t)?"\u2014":pill(p.pp.toFixed(1),t);
 var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,projCell(p),rankCell(p.fp,fm,p.name),rankCell(p.yh,ym,p.name),statusCell(p.status),num1(p.opptot),num1(p.total),spreadTxt(p.spread),wxCell(p),sosCell(p,sm)];
 h+=tr(cells,DCOLS)});
 return h+"</tbody></table>"}
 function kfpVal(p){var m=/^K(\d+)$/.exec(String(p.fp||""));return m?parseInt(m[1],10):null}
 function kyhVal(p){var m=/^K(\d+)$/.exec(String(p.yh||""));return m?parseInt(m[1],10):null}
-function ktable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,kfpVal,true),ym=tiersBy(items,kyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+KCOLS.map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
+function ktable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,kfpVal,true),ym=tiersBy(items,kyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+yhCols(KCOLS).map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
 items.forEach(function(it){var p=it.p,t=tm[p.name];var pp=(p.pp==null||!t)?"\u2014":pill(p.pp.toFixed(1),t);
 var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,projCell(p),rankCell(p.fp,fm,p.name),rankCell(p.yh,ym,p.name),statusCell(p.status),esc(p.fg||"\u2014"),esc(p.kp||"\u2014"),wxCell(p),sosCell(p,sm)];
 h+=tr(cells,KCOLS)});
@@ -44,7 +47,7 @@ return h+"</tbody></table>"}
 function kickItems(rows){var L={K:"Starter",BN:"Bench",WAIVER:"FA"};return (rows||[]).map(function(p){return{p:p,label:L[p.slot]||p.slot}})}
 function qfpVal(p){var m=/^QB(\d+)$/.exec(String(p.fp||""));return m?parseInt(m[1],10):null}
 function qyhVal(p){var m=/^QB(\d+)$/.exec(String(p.yh||""));return m?parseInt(m[1],10):null}
-function qtable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,qfpVal,true),ym=tiersBy(items,qyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+QCOLS.map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
+function qtable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,qfpVal,true),ym=tiersBy(items,qyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+yhCols(QCOLS).map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
 items.forEach(function(it){var p=it.p,t=tm[p.name];var pp=(p.pp==null||!t)?"\u2014":pill(p.pp.toFixed(1),t);var td=p.atd==="\u2014"||!p.atd?"\u2014":p.atdr?p.atd+" ("+p.atdr+")":p.atd;
 var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,projCell(p),rankCell(p.fp,fm,p.name),rankCell(p.yh,ym,p.name),statusCell(p.status),esc(p.py||"\u2014"),esc(p.pt||"\u2014"),esc(p.rush||"\u2014"),esc(p.ints||"\u2014"),esc(td),wxCell(p),sosCell(p,sm)];
 h+=tr(cells,QCOLS)});
@@ -53,7 +56,7 @@ function qbItems(rows){var L={QB:"Starter",BN:"Bench",WAIVER:"FA"};return (rows|
 var TCOLS=["Slot","Player","Pos","Opponent","Prop-implied pts","Sleeper proj","FP rank","Yahoo rank","Status","Rush yds line","Rec yds line","Rec line","Anytime TD (DK)","Weather","Playoff SOS"];
 function tfpVal(p){var m=/^TE(\d+)$/.exec(String(p.fp||""));return m?parseInt(m[1],10):null}
 function tyhVal(p){var m=/^TE(\d+)$/.exec(String(p.yh||""));return m?parseInt(m[1],10):null}
-function ttable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,tfpVal,true),ym=tiersBy(items,tyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+TCOLS.map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
+function ttable(items){var tm=tiersBy(items,ppVal,false),fm=tiersBy(items,tfpVal,true),ym=tiersBy(items,tyhVal,true),sm=tiersBy(items,sosVal,false);var h="<table><thead><tr>"+yhCols(TCOLS).map(function(c){return"<th>"+esc(c)+"</th>"}).join("")+"</tr></thead><tbody>";
 items.forEach(function(it){var p=it.p,t=tm[p.name];var pp=(p.pp==null||!t)?"\u2014":pill(p.pp.toFixed(1),t);var td=p.atd==="\u2014"||!p.atd?"\u2014":p.atdr?p.atd+" ("+p.atdr+")":p.atd;
 var cells=[esc(it.label),esc(p.name+" \u00b7 "+p.team),esc(p.pos),esc(p.opp),pp,projCell(p),rankCell(p.fp,fm,p.name),rankCell(p.yh,ym,p.name),statusCell(p.status),esc(p.rush||"\u2014"),esc(p.rec||"\u2014"),esc(p.recs||"\u2014"),esc(td),wxCell(p),sosCell(p,sm)];
 h+=tr(cells,TCOLS)});
@@ -104,6 +107,7 @@ function k(x){return sort==="Sleeper proj"?x.p.pn:sort==="Rec line"?(parseFloat(
 return rows.sort(function(a,b){return k(b)-k(a)})}
 function seg(id,opts,get,set){var el=$(id);el.innerHTML="";opts.forEach(function(o){var b=document.createElement("button");b.type="button";b.textContent=o;b.setAttribute("aria-pressed",get()===o);b.onclick=function(){set(o);render()};el.appendChild(b)})}
 function render(){
+YH_HEAD=yhHead(D().META);
 seg("seg-view",["Flex candidates","All skill players"],function(){return view},function(v){view=v});
 seg("seg-sort",["Prop-implied pts","Sleeper proj","Rec line"],function(){return sort},function(v){sort=v});
 $("t-flex").innerHTML=table(flexItems())}
@@ -124,7 +128,7 @@ if(early.length)items.push("Ineligible (drafted in the 1st or 2nd round): "+earl
 var src=M.sources||{};if(src.ros_asof)items.push("FantasyPros rest-of-season ranks as of "+src.ros_asof+".");
 foot.hidden=!items.length;items.forEach(function(t){var li=document.createElement("li");li.textContent=t;foot.appendChild(li)})}
 if(document.body.getAttribute("data-report")===key)document.title=M.title}
-function draw(){var d=D(),STARTERS=d.STARTERS,BENCH=d.BENCH,WAIVER=d.WAIVER;text();
+function draw(){var d=D(),STARTERS=d.STARTERS,BENCH=d.BENCH,WAIVER=d.WAIVER;YH_HEAD=yhHead(d.META);text();
 $("t-starters").innerHTML=table(STARTERS.map(function(p){return{p:p,label:lab(p.slot)}}));
 $("t-bench").innerHTML=table(BENCH.slice().sort(byPP).map(function(p){return{p:p,label:"Bench"}}));
 $("t-waiver").innerHTML=table(WAIVER.slice().sort(byPP).map(function(p){return{p:p,label:"FA"}}));

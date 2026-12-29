@@ -397,12 +397,15 @@ def main():
     # --- Yahoo Sports consensus ranks (FantasyPros partner API, five Yahoo analysts)
     yahoo = None
     yahoo_asof = None
+    yahoo_experts = None
     try:
-        pages = S.fetch_yahoo(season, week)
+        pages, yahoo_experts = S.fetch_yahoo(season, week)
         if pages:
             yahoo = build.YahooRanks(pages)
             yahoo_asof = proj_asof
-            log("Yahoo consensus pages: %s" % ", ".join("%s=%d" % (k, len(v)) for k, v in pages.items()))
+            log("Yahoo consensus pages: %s (%s/%s analysts)" % (
+                ", ".join("%s=%d" % (k, len(v)) for k, v in pages.items()),
+                yahoo_experts if yahoo_experts is not None else "?", S.YAHOO_N_EXPERTS))
             if len(pages) < len(S.YAHOO_PAGES):
                 log("WARNING: some Yahoo consensus pages missing; those ranks keep previous values")
         else:
@@ -547,6 +550,7 @@ def main():
             props_asof=props_asof if props is not None else psrc.get("props_asof"),
             fp_asof=fp_asof if fp is not None else psrc.get("fp_asof"),
             yahoo_asof=yahoo_asof if yahoo is not None else psrc.get("yahoo_asof"),
+            yahoo_experts=yahoo_experts if yahoo is not None else psrc.get("yahoo_experts"),
             lines_asof=lines_asof if lines is not None else (psrc.get("lines_asof") if prev_lines else None),
             weather_asof=fresh_weather_asof if fresh_weather_asof else (psrc.get("weather_asof") if same_week else None),
             kicker_props_asof=kicker_props_asof if kicker_props is not None else (psrc.get("kicker_props_asof") if same_week else None),

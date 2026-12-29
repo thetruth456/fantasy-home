@@ -121,4 +121,12 @@ const oldStar = has("best-t-starters"), oldQb = has("best-t-qb"), oldTe = has("b
 if (!oldStar.includes(">Yahoo rank<") || !oldQb.includes(">Yahoo rank<") || !oldTe.includes(">Yahoo rank<")) fail("older payload should still draw the Yahoo rank column");
 if (!oldStar.includes("\u2014") || oldStar.includes(">11<") || /pill[^>]*>11</.test(oldStar)) fail("older payload without yh should show a dash");
 if (oldQb.includes(">QB2<") || oldTe.includes(">TE2<")) fail("older payload leaked a Yahoo rank");
+const partial = JSON.parse(JSON.stringify(fixture.REPORTS.best));
+partial.META = partial.META || {};
+partial.META.sources = Object.assign({}, partial.META.sources || {}, { yahoo_experts: 4 });
+context.REPORTS = { best: partial };
+context.REDRAW.best();
+const partStar = has("best-t-starters"), partDef = has("best-t-def"), partKick = has("best-t-kick"), partQb = has("best-t-qb"), partTe = has("best-t-te"), partFlex = has("best-t-flex"), partBench = has("best-t-bench"), partWaiver = has("best-t-waiver");
+if (!partStar.includes(">Yahoo (4/5)<") || !partDef.includes(">Yahoo (4/5)<") || !partKick.includes(">Yahoo (4/5)<") || !partQb.includes(">Yahoo (4/5)<") || !partTe.includes(">Yahoo (4/5)<") || !partFlex.includes(">Yahoo (4/5)<") || !partBench.includes(">Yahoo (4/5)<") || !partWaiver.includes(">Yahoo (4/5)<")) fail("partial Yahoo expert count should show in the table header");
+if (partStar.includes(">Yahoo rank<") || partFlex.includes(">Yahoo rank<") || partKick.includes(">Yahoo rank<")) fail("partial Yahoo header should replace Yahoo rank");
 console.log("render ok: 10 kickers, waiver QBs, waiver TEs, weather column, Yahoo rank, lineup banner, keeper table, playoff SOS, trades, waivers");
