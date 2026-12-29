@@ -107,6 +107,7 @@ function k(x){return sort==="Sleeper proj"?x.p.pn:sort==="Rec line"?(parseFloat(
 return rows.sort(function(a,b){return k(b)-k(a)})}
 function seg(id,opts,get,set){var el=$(id);el.innerHTML="";opts.forEach(function(o){var b=document.createElement("button");b.type="button";b.textContent=o;b.setAttribute("aria-pressed",get()===o);b.onclick=function(){set(o);render()};el.appendChild(b)})}
 function render(){
+YH_HEAD=yhHead(D().META);
 seg("seg-view",["Flex candidates","All skill players"],function(){return view},function(v){view=v});
 seg("seg-sort",["Prop-implied pts","Sleeper proj","Rec line"],function(){return sort},function(v){sort=v});
 $("t-flex").innerHTML=table(flexItems())}
