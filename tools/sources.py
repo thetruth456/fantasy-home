@@ -401,8 +401,13 @@ def fetch_fp_ros(page, season):
 
 # ---------------------------------------------------------------- Yahoo Sports consensus (FantasyPros partner API)
 # Yahoo's own weekly ranking articles use this consensus of the five Yahoo Sports Fantasy analysts.
+# Early in the week the partner API often has ranks from only some of those five. Accept the
+# available consensus once at least YAHOO_MIN_EXPERTS have published: three is a majority of
+# the five, so one or two late analysts cannot stand in for the Yahoo Sports ranking.
 YAHOO_FILTERS = "9:317:747:7604:7666"
 YAHOO_EXPERTS = frozenset({"9", "317", "747", "7604", "7666"})
+YAHOO_N_EXPERTS = 5
+YAHOO_MIN_EXPERTS = 3
 YAHOO_MIN = {"FLX": 80, "TE": 25, "QB": 15, "K": 10, "DST": 10}
 # Internal page keys match FantasyPros so the same lookup rules apply.
 YAHOO_PAGES = (
@@ -423,7 +428,12 @@ def yahoo_url(season, week, position, scoring):
 
 
 def parse_yahoo(d, week, season, position, scoring, minimum):
-    """Players from one Yahoo Sports consensus payload. Raises if the payload is the wrong week, year, scoring, or expert set."""
+    """Players from one Yahoo Sports consensus payload.
+
+    Raises if the payload is the wrong week, year, scoring, or analyst set.
+    Accepts the available consensus when at least YAHOO_MIN_EXPERTS of the five
+    Yahoo Sports analysts have published; a thinner count is rejected.
+    """
     if not isinstance(d, dict):
         raise RuntimeError("Yahoo consensus payload is not an object")
     if str(d.get("week")) != str(week):
@@ -441,8 +451,16 @@ def parse_yahoo(d, week, season, position, scoring, minimum):
     experts = d.get("total_experts")
     if filters and filters != YAHOO_EXPERTS:
         raise RuntimeError("Yahoo consensus filters are %s, not the five Yahoo Sports analysts" % (d.get("filters"),))
-    if experts is not None and int(experts) != 5:
-        raise RuntimeError("Yahoo consensus has %s experts, not 5" % experts)
+    if experts is not None:
+        try:
+            n_experts = int(experts)
+        except (TypeError, ValueError):
+            raise RuntimeError("Yahoo consensus expert count is %s" % experts)
+        if n_experts < YAHOO_MIN_EXPERTS:
+            raise RuntimeError("Yahoo consensus has %s experts, need at least %s of the five Yahoo Sports analysts"
+                               % (experts, YAHOO_MIN_EXPERTS))
+        if n_experts > YAHOO_N_EXPERTS:
+            raise RuntimeError("Yahoo consensus has %s experts, more than the five Yahoo Sports analysts" % experts)
     if not filters and experts is None:
         raise RuntimeError("Yahoo consensus did not name the Yahoo Sports analysts")
     players = d.get("players") or []
@@ -451,20 +469,31 @@ def parse_yahoo(d, week, season, position, scoring, minimum):
     return players
 
 
+def yahoo_expert_count(d):
+    """How many Yahoo Sports analysts contributed to this payload. Missing count means all five."""
+    experts = (d or {}).get("total_experts")
+    if experts is None:
+        return YAHOO_N_EXPERTS
+    return int(experts)
+
+
 def fetch_yahoo(season, week):
-    """Return {page: players} for Yahoo Sports weekly consensus ranks.
+    """Return ({page: players}, expert_count) for Yahoo Sports weekly consensus ranks.
 
     Best League uses HALF; ZBT, Oopsilons, and SpaceX use PPR. QB, K, and DST
     ranks do not change with reception scoring. Pages that fail are omitted.
+    expert_count is the fewest analysts on any accepted page, or None when none were accepted.
     """
     out = {}
+    counts = []
     for position, scoring, page in YAHOO_PAGES:
         try:
             d = get_json(yahoo_url(season, week, position, scoring), timeout=90)
             out[page] = parse_yahoo(d, week, season, position, scoring, YAHOO_MIN[position])
+            counts.append(yahoo_expert_count(d))
         except Exception as e:  # noqa: BLE001
             log("  Yahoo consensus %s %s unavailable: %s" % (position, scoring, e))
-    return out
+    return out, (min(counts) if counts else None)
 
 
 # ---------------------------------------------------------------- game lines (ESPN public scoreboard, DraftKings odds)

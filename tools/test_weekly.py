@@ -560,6 +560,25 @@ class YahooRanks(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             sources.parse_yahoo(too_few, 16, "2026", "FLX", "HALF", 80)
 
+    def test_parse_accepts_partial_yahoo_expert_count(self):
+        # Week 17 2026: the partner API had ranks from 4 of the 5 Yahoo analysts.
+        players = [{"player_name": "P%d" % i, "rank_ecr": i, "player_team_id": "GB"} for i in range(1, 90)]
+        partial = dict(week="17", year="2026", position_id="FLX", scoring="HALF",
+                       filters="9,317,747,7604,7666", total_experts=4, players=players)
+        self.assertEqual(len(sources.parse_yahoo(partial, 17, "2026", "FLX", "HALF", 80)), 89)
+        self.assertEqual(sources.yahoo_expert_count(partial), 4)
+        three = dict(partial, total_experts=3)
+        self.assertEqual(len(sources.parse_yahoo(three, 17, "2026", "FLX", "HALF", 80)), 89)
+        thin = dict(partial, total_experts=2)
+        with self.assertRaises(RuntimeError):
+            sources.parse_yahoo(thin, 17, "2026", "FLX", "HALF", 80)
+        bad_filters = dict(partial, filters="1,2,3,4,5")
+        with self.assertRaises(RuntimeError):
+            sources.parse_yahoo(bad_filters, 17, "2026", "FLX", "HALF", 80)
+        bad_week = dict(partial, week="16")
+        with self.assertRaises(RuntimeError):
+            sources.parse_yahoo(bad_week, 17, "2026", "FLX", "HALF", 80)
+
     def test_lookup_matches_fp_conventions_and_team_aliases(self):
         yahoo = build.YahooRanks({
             "half-point-ppr-flex": [{"player_name": "Riley Sample", "rank_ecr": 11, "player_team_id": "GB"}],
@@ -932,6 +951,36 @@ class Kickers(unittest.TestCase):
                                   ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DEF"], ["0"] * 7 + ["k1", "0"])
         self.assertFalse(any("High Sample" in s for s in chk["swaps"]))
 
+    def test_lineup_swap_respects_slot_eligibility(self):
+        # SpaceX FF 2026: Antonio Williams (WR, 10.9) cannot replace HOU D/ST (4.5).
+        # The legal upgrades are Williams over Breece Hall (9.4) via FLEX, and CLE D/ST (8.5) over HOU.
+        def row(slot, name, pos, pn, pp=None, status="Healthy"):
+            return dict(slot=slot, name=name, pos=pos, pn=pn, pp=pp, status=status)
+
+        labels = ["QB", "RB1", "RB2", "WR1", "WR2", "TE", "FLEX", "K", "DEF"]
+        rp = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DEF"]
+        st = [
+            row("QB", "QB Sample", "QB", 20.0),
+            row("RB1", "RB One", "RB", 15.0),
+            row("RB2", "RB Two", "RB", 12.0),
+            row("WR1", "WR One", "WR", 14.0),
+            row("WR2", "WR Two", "WR", 11.0),
+            row("TE", "TE Sample", "TE", 10.0),
+            row("FLEX", "Breece Hall", "RB", 9.4),
+            row("K", "K Sample", "K", 8.0),
+            row("DEF", "HOU D/ST", "DEF", 4.5),
+        ]
+        bn = [
+            row("BN", "Antonio Williams", "WR", 10.9),
+            row("BN", "CLE D/ST", "DEF", 8.5),
+        ]
+        chk = build.lineup_check(st, bn, labels, rp, ["qb", "rb1", "rb2", "wr1", "wr2", "te", "hall", "k", "hou"])
+        self.assertFalse(chk["ok"])
+        self.assertIn("start Antonio Williams (10.9) over Breece Hall (9.4)", chk["swaps"])
+        self.assertIn("start CLE D/ST (8.5) over HOU D/ST (4.5)", chk["swaps"])
+        self.assertFalse(any("Antonio Williams" in s and "HOU" in s for s in chk["swaps"]))
+        self.assertEqual(len(chk["swaps"]), 2)
+
 
 def _bundle_empty():
     rp = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DEF"]
@@ -966,6 +1015,8 @@ class Text(unittest.TestCase):
         self.assertIn("Yahoo ranks as of", build.asof_text({"yahoo_asof": "2026-11-08T18:00:00Z"}))
         self.assertIn("Yahoo rank", notes)
         self.assertIn("Yahoo Sports", notes)
+        self.assertIn("Yahoo (4/5)", notes)
+        self.assertIn("at least three", notes)
         d = {"META": {"asof": "a", "generated": "b", "sources": {"weather_asof": "c"}, "week": 9},
              "STARTERS": [], "BENCH": [], "WAIVER": [], "DEFENSE": [], "KICKERS": [{"name": "A", "wx": "(dome)"}]}
         c1 = update.canon(d)

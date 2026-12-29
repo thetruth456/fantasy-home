@@ -13,7 +13,7 @@ A GitHub Action runs `python tools/update.py` on a GitHub-hosted runner, rewrite
 | Waiver list (about 10, at least 2 WR and 2 RB, at most 14) | Sleeper free agents ranked by prop-implied pts | `WAIVER` rows |
 | Props and prop-implied pts (rush and receiving yards, receptions, and anytime-TD probability, using each league's own scoring settings) | Fieldwork | `pp` and the line columns |
 | FP rank (flex rank for RB/WR/TE, position rank for QB/K/DEF, and TE position rank on the Waiver TEs table) | FantasyPros consensus | `fp` |
-| Yahoo rank (same flex vs position convention as FP rank; half PPR for Best League, full PPR for the others) | Yahoo Sports consensus via FantasyPros partner API, five Yahoo Sports Fantasy analysts | `yh` |
+| Yahoo rank (same flex vs position convention as FP rank; half PPR for Best League, full PPR for the others) | Yahoo Sports consensus via FantasyPros partner API, five Yahoo Sports Fantasy analysts. Used once at least three of the five have published; the column header shows `Yahoo (4/5)` when fewer than five have published | `yh` |
 | Game total and spread (Defense table) | ESPN scoreboard API (DraftKings lines) | `total`, `spread`, `opptot` on `DEFENSE` rows |
 | Defense table: your DEF, then the next 8 best unrostered DEF by Sleeper projection | Sleeper, FantasyPros `dst`, ESPN | `DEFENSE` rows |
 | Kicker table: your K, then the best available unrostered K, up to 10 | Sleeper projections scored with that league's kicking settings, PrizePicks FG-made and kicking-points over/unders, FantasyPros `k` | `KICKERS` rows |
