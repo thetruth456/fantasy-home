@@ -2023,6 +2023,126 @@ class GameDayWindow(unittest.TestCase):
         self.assertEqual(int(slept.stdout.strip()), 40 * 60)
         self.assertNotIn("FH_REPORT_PASSWORD", slept.stdout)
 
+    def test_stay_alive_loop_covers_first_kickoff_when_cron_is_late_or_missing(self):
+        # Fake clocks. Last week's first refreshes landed after lock because
+        # the loop had already exited and GitHub cron restarted hours late.
+        sat_kick = dt.datetime(2027, 1, 2, 13, 30, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+        sat_late = dt.datetime(2027, 1, 2, 17, 0, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+        thu_kick = dt.datetime(2026, 12, 31, 17, 15, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+        mon_kick = dt.datetime(2027, 1, 4, 17, 15, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+        sun_kicks = [
+            dt.datetime(2027, 1, 3, 10, 0, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+            dt.datetime(2027, 1, 3, 13, 5, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+            dt.datetime(2027, 1, 3, 13, 25, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+            dt.datetime(2027, 1, 3, 17, 20, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+        ]
+        fri_kick = dt.datetime(2026, 12, 25, 13, 0, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+        slate = [thu_kick, sat_kick, sat_late, *sun_kicks, mon_kick]
+
+        def pt(y, m, d, h, mi):
+            return dt.datetime(y, m, d, h, mi, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+
+        def walk(start, end, kickoffs):
+            now = start
+            refresh_started = None
+            stamps = []
+            guard = 0
+            while now <= end and guard < 5000:
+                guard += 1
+                if gameday.refresh_due(now, refresh_started, kickoffs):
+                    stamps.append(now)
+                    refresh_started = now
+                    now = now + dt.timedelta(minutes=1)
+                    continue
+                secs = gameday.sleep_seconds(refresh_started or now, now, kickoffs=kickoffs)
+                if secs <= 0:
+                    secs = 60
+                now = now + dt.timedelta(seconds=secs)
+            self.assertLess(guard, 5000)
+            return stamps
+
+        def covers(stamps, kick):
+            return any(gameday.kickoff_covered(stamp, kick) for stamp in stamps)
+
+        # Loop already alive from Tuesday: Saturday 1:30 is covered even if
+        # every cron from Friday night through Saturday afternoon is missing.
+        stamps = walk(pt(2026, 12, 29, 8, 0), pt(2027, 1, 2, 13, 30), slate)
+        self.assertTrue(covers(stamps, sat_kick), stamps)
+        sat_prelock = [s for s in stamps if s.astimezone(gameday.PT).date() == dt.date(2027, 1, 2)
+                       and s < sat_kick]
+        self.assertTrue(sat_prelock)
+        self.assertEqual(sat_prelock[-1].astimezone(gameday.PT).strftime("%H:%M"), "13:15")
+
+        # Delayed cron: chain died Monday night, backup cron does not fire
+        # until Saturday 12:40 PM. Starting then still beats a 1:30 lock.
+        stamps = walk(pt(2027, 1, 2, 12, 40), pt(2027, 1, 2, 13, 30), [sat_kick, sat_late])
+        self.assertTrue(covers(stamps, sat_kick), stamps)
+
+        # Missing cron on Thursday: loop alive since Tuesday still hits 5:00 PM.
+        stamps = walk(pt(2026, 12, 29, 8, 0), pt(2026, 12, 31, 17, 15), slate)
+        self.assertTrue(covers(stamps, thu_kick), stamps)
+        thu_pre = [s for s in stamps if s.astimezone(gameday.PT).strftime("%m-%d %H:%M") == "12-31 17:00"]
+        self.assertTrue(thu_pre)
+
+        # Sunday first slate and Monday night stay covered with no cron at all.
+        stamps = walk(pt(2027, 1, 2, 18, 0), pt(2027, 1, 3, 10, 0), slate)
+        self.assertTrue(covers(stamps, sun_kicks[0]), stamps)
+        stamps = walk(pt(2027, 1, 3, 23, 40), pt(2027, 1, 4, 17, 15), slate)
+        self.assertTrue(covers(stamps, mon_kick), stamps)
+
+        # Unusual Friday kickoff, outside the hardcoded window.
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 25, 12, 45)))
+        stamps = walk(pt(2026, 12, 24, 22, 0), pt(2026, 12, 25, 13, 0), [fri_kick])
+        self.assertTrue(covers(stamps, fri_kick), stamps)
+        self.assertTrue(gameday.refresh_due(pt(2026, 12, 25, 12, 45), None, [fri_kick]))
+
+        # Idle Tuesday sleep goes to Thursday's window, not a 60-minute poll.
+        slept = gameday.sleep_seconds(pt(2026, 12, 29, 8, 0), pt(2026, 12, 29, 8, 10), kickoffs=slate)
+        wake = pt(2026, 12, 29, 8, 10) + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%a %H:%M"), "Thu 15:30")
+
+        # Previous loop exited here, so a 3:43 PM Saturday cron was already late.
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 26, 12, 57)))
+        self.assertTrue(gameday.in_gameday_window(_pt(2027, 1, 2, 13, 0)))
+
+        # Long idle sleep must not busy-loop handoffs: remaining budget is positive
+        # at the start of a job even when the next kickoff is days away.
+        job = pt(2026, 12, 29, 8, 0)
+        self.assertGreater(gameday.budget_remaining(job, job + dt.timedelta(hours=1)), 4 * 3600)
+        self.assertEqual(gameday.budget_remaining(job, job + dt.timedelta(hours=5, minutes=30)), 0)
+
+        # Cycle gate writes on an unusual kickoff day when the loop asks it to.
+        saved = {k: os.environ.get(k) for k in ("FH_KICKOFFS", "FH_KICKOFF_GATE")}
+        try:
+            os.environ["FH_KICKOFFS"] = fri_kick.isoformat()
+            os.environ["FH_KICKOFF_GATE"] = "true"
+            ok, why = update.should_run(_pt(2026, 12, 25, 12, 45), False, _pt(2026, 12, 25, 8, 0))
+            self.assertTrue(ok)
+            self.assertIn("kickoff", why)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+        gate = (ROOT / "tools" / "gameday_gate.sh").read_text()
+        kick = (ROOT / "tools" / "gameday_kickstart.sh").read_text()
+        loop = (ROOT / "tools" / "gameday_loop.sh").read_text()
+        self.assertNotIn("if ! python3 tools/gameday.py inside", gate)
+        self.assertNotIn("if ! python3 tools/gameday.py inside", kick)
+        self.assertNotIn("if ! python3 tools/gameday.py inside", loop)
+        self.assertIn("python3 tools/gameday.py inside", gate)
+        self.assertIn("budget-remaining", loop)
+        self.assertIn("refresh-due", loop)
+        self.assertIn("Previous gate, for an easy revert", gate)
+        self.assertIn("Previous loop, for an easy revert", loop)
+
+        fallback = gameday.fallback_kickoffs(pt(2026, 12, 29, 8, 0))
+        local = {k.astimezone(gameday.PT).strftime("%a %H:%M") for k in fallback}
+        self.assertIn("Thu 17:15", local)
+        self.assertIn("Sat 13:30", local)
+
     def test_pages_cache_bust_data_scripts_and_keep_order(self):
         fresh = (ROOT / "fresh.js").read_text()
         self.assertIn("document.write", fresh)

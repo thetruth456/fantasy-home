@@ -9,6 +9,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export GIT_TERMINAL_PROMPT=0
 export FORCE=false
+# Let update.py treat a live kickoff window as a reason to write, even on a
+# day the hardcoded hourly window is closed. Previous cycle, for a revert:
+# leave FH_KICKOFF_GATE unset and keep the hardcoded window as the only
+# hourly gate.
+export FH_KICKOFF_GATE=true
 
 STAMP_FILE="${RUNNER_TEMP:-/tmp}/gameday-refresh-start"
 date +%s > "$STAMP_FILE"

@@ -9,8 +9,12 @@ name: Update fantasy data
 #                                                     commit is missing, older than ~20 hours,
 #                                                     or not on today's Pacific date
 # The hourly clock during that window is .github/workflows/gameday-loop.yml.
-# These crons stay as backups. A scheduled run inside the window also kickstarts
-# that loop when one is not already running. The manual Refresh buttons are unchanged.
+# These crons stay as backups. A scheduled run also kickstarts that loop when
+# one is not already running, including between game days, so a dead chain
+# can restart without waiting for the next window. The manual Refresh buttons
+# are unchanged.
+# Previous kickstart, for an easy revert: start the loop only inside the
+# game window (tools/gameday_kickstart.sh).
 # The check is separate for weekly reports and for power/luck, so a report commit
 # already on today's PT date does not block a missing rankings refresh.
 # The hour of the run is not a gate. GitHub's cron often lands around 3 AM PT, and
@@ -90,8 +94,9 @@ jobs:
 
       - name: Kickstart the game-day loop
         # Backup cron. The loop's own schedule is the same expression; whichever
-        # one GitHub actually fires can start the loop. Outside the window, and
-        # when a loop is already active, the script exits without dispatching.
+        # one GitHub actually fires can start the loop. When a loop is already
+        # active, the script exits without dispatching. Previous kickstart
+        # also refused to start outside the game window.
         if: github.event_name == 'schedule'
         continue-on-error: true
         env:
