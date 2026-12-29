@@ -3,19 +3,37 @@
 
 Pacific time (America/Los_Angeles). Endpoints are inclusive to the minute.
 
-  Thursday  5:00 PM - 9:00 PM     Thursday Night Football
+  Thursday  3:30 PM - 9:00 PM     Thursday Night Football
+                                  (starts early so a kickstarted loop is
+                                  already running before a ~5:15 PM lock)
   Saturday  1:00 PM through Sunday 11:30 PM
                                   Saturday games, the Sunday slate, and
                                   Sunday Night Football. SNF ends around
                                   9:30 PM; 11:30 PM leaves room for a long game.
-  Monday    5:00 PM - 9:30 PM     Monday Night Football
+  Monday    3:30 PM - 9:30 PM     Monday Night Football
+                                  (starts early so a kickstarted loop is
+                                  already running before a ~5:15 PM lock)
 
-The previous hourly window, so this can be reverted without archaeology, was
-Saturday 1:00 PM PT through Sunday 10:59 AM PT only. Thursday night, Sunday
-after 10:59 AM, and Monday night were not hourly; outside that window
-tools/update.py refreshed a file set only when its newest commit was missing,
-older than about 20 hours, or not on today's Pacific date. legacy_weekend_window
-below is that old check. The gate uses in_gameday_window.
+Inside the window the loop still refreshes hourly. It also shortens a sleep
+so a refresh starts about 15 minutes before each known kickoff (the 10-20
+minute pre-lock band). Kickoff times come from the Sleeper scores feed, then
+the ESPN scoreboard, then the fixed fallback slate below. GitHub cron is not
+the pre-lock clock: once a loop is running, the loop itself wakes for lock.
+
+Previous windows, so this can be reverted without archaeology:
+
+  Thursday  5:00 PM - 9:00 PM
+  Saturday  1:00 PM through Sunday 11:30 PM
+  Monday    5:00 PM - 9:30 PM
+  Sleeps were hourly only (60 minutes after the previous refresh start).
+  Thursday 4:59 PM and Monday 4:59 PM were outside the window.
+
+The older hourly window, also kept for a revert, was Saturday 1:00 PM PT
+through Sunday 10:59 AM PT only. Thursday night, Sunday after 10:59 AM, and
+Monday night were not hourly; outside that window tools/update.py refreshed
+a file set only when its newest commit was missing, older than about 20
+hours, or not on today's Pacific date. legacy_weekend_window below is that
+old check. The gate uses in_gameday_window.
 
   python tools/gameday.py inside
       exit 0 inside the window, 1 outside. Prints "inside" or "outside" and the PT clock.
@@ -23,25 +41,33 @@ below is that old check. The gate uses in_gameday_window.
       exit 0 when this job must dispatch a successor instead of starting a refresh.
       Reads FH_JOB_START (epoch seconds or ISO). FH_NOW overrides the clock (testing).
   python tools/gameday.py sleep-seconds
-      print how long to sleep so the next refresh starts 60 minutes after FH_REFRESH_START.
+      print how long to sleep so the next refresh starts at the earlier of
+      60 minutes after FH_REFRESH_START and ~15 minutes before the next kickoff.
   python tools/gameday.py sleep-crosses-budget
       exit 0 when that sleep would reach the 5h30m job budget (do not sleep; dispatch).
+  python tools/gameday.py kickoffs
+      print the kickoff times the pre-lock sleep is using.
 
+FH_KICKOFFS overrides the schedule (comma-separated ISO times). An empty
+value means hourly only. FH_SCHEDULE=fallback skips the network.
 Nothing here reads or prints FH_REPORT_PASSWORD.
 """
 import datetime as dt
+import json
 import os
 import sys
+import urllib.request
 from zoneinfo import ZoneInfo
 
 PT = ZoneInfo("America/Los_Angeles")
 
 # Minutes from midnight, inclusive.
-THU_START = 17 * 60
+# Previous Thursday/Monday start, for an easy revert: 17 * 60 (5:00 PM PT).
+THU_START = 15 * 60 + 30
 THU_END = 21 * 60
 SAT_START = 13 * 60
 SUN_END = 23 * 60 + 30
-MON_START = 17 * 60
+MON_START = 15 * 60 + 30
 MON_END = 21 * 60 + 30
 
 # Hand off before the runner's 6 hour kill. 5h30 leaves time to dispatch.
@@ -50,6 +76,29 @@ MON_END = 21 * 60 + 30
 BUDGET_SECONDS = 5 * 60 * 60 + 30 * 60
 INTERVAL_SECONDS = 60 * 60
 REFRESH_RESERVE_SECONDS = 45 * 60
+
+# Start the pre-lock refresh 15 minutes before kickoff (inside the 10-20
+# minute band). A refresh that already started in [kickoff-20m, kickoff)
+# covers that lock.
+PRELOCK_LEAD_SECONDS = 15 * 60
+PRELOCK_MAX_LEAD_SECONDS = 20 * 60
+
+# Typical US slate, used only when Sleeper and ESPN cannot be read.
+# weekday(): Monday=0 ... Sunday=6. Times are Pacific.
+FALLBACK_KICKOFFS = {
+    3: ((17, 15),),                          # Thursday night
+    5: ((13, 30), (17, 0)),                  # Saturday
+    6: ((10, 0), (13, 5), (13, 25), (17, 20)),  # Sunday
+    0: ((17, 15),),                          # Monday night
+}
+
+SLEEPER = "https://api.sleeper.app"
+ESPN_SCOREBOARD = (
+    "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+    "?week=%s&seasontype=2&dates=%s"
+)
+KICKOFF_CACHE_SECONDS = 10 * 60
+_KICKOFF_MEMO = {"when": None, "kickoffs": None, "source": None}
 
 
 def legacy_weekend_window(now_pt):
@@ -60,6 +109,21 @@ def legacy_weekend_window(now_pt):
     """
     wd, h = now_pt.weekday(), now_pt.hour
     return (wd == 5 and h >= 13) or (wd == 6 and h <= 10)
+
+
+def legacy_night_window(now_pt):
+    """Previous Thursday/Monday window: 5:00 PM PT start.
+
+    Not used by the gate. Restore THU_START and MON_START to 17 * 60 to
+    revert the early afternoon start.
+    """
+    wd = now_pt.weekday()
+    minutes = _minutes(now_pt)
+    if wd == 3:
+        return 17 * 60 <= minutes <= THU_END
+    if wd == 0:
+        return 17 * 60 <= minutes <= MON_END
+    return in_gameday_window(now_pt)
 
 
 def _minutes(now_pt):
@@ -87,25 +151,94 @@ def handoff_due(job_started, now, budget_s=BUDGET_SECONDS, reserve_s=REFRESH_RES
     return elapsed + reserve_s >= budget_s
 
 
-def sleep_seconds(refresh_started, now, interval_s=INTERVAL_SECONDS):
-    """Seconds until 60 minutes after the previous refresh start. 0 if that is already past."""
-    remain = interval_s - (now - refresh_started).total_seconds()
+def _as_utc(when):
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=dt.timezone.utc)
+    return when.astimezone(dt.timezone.utc)
+
+
+def unique_kickoffs(kickoffs):
+    """Sorted unique kickoff instants. Games that share a minute are one lock."""
+    seen = set()
+    out = []
+    for raw in kickoffs or []:
+        when = _as_utc(raw).replace(second=0, microsecond=0)
+        if when in seen:
+            continue
+        seen.add(when)
+        out.append(when)
+    out.sort()
+    return out
+
+
+def fallback_kickoffs(now):
+    """Fixed PT slate for the Pacific dates around now (yesterday through tomorrow)."""
+    now_pt = _as_utc(now).astimezone(PT)
+    out = []
+    for delta in (-1, 0, 1, 2):
+        day = (now_pt + dt.timedelta(days=delta)).date()
+        for hour, minute in FALLBACK_KICKOFFS.get(day.weekday(), ()):
+            local = dt.datetime(day.year, day.month, day.day, hour, minute, tzinfo=PT)
+            out.append(local.astimezone(dt.timezone.utc))
+    return unique_kickoffs(out)
+
+
+def kickoff_covered(refresh_started, kickoff):
+    """True when this refresh already started inside the 20-minute pre-lock band."""
+    start = _as_utc(refresh_started)
+    kick = _as_utc(kickoff)
+    lead = (kick - start).total_seconds()
+    return 0 < lead <= PRELOCK_MAX_LEAD_SECONDS
+
+
+def next_refresh_at(refresh_started, now, kickoffs=None, interval_s=INTERVAL_SECONDS):
+    """When the next refresh should start: hourly cadence, or sooner for a lock."""
+    start = _as_utc(refresh_started)
+    now = _as_utc(now)
+    target = start + dt.timedelta(seconds=interval_s)
+    for kick in unique_kickoffs(kickoffs):
+        if kick <= now:
+            continue
+        if kickoff_covered(start, kick):
+            continue
+        pre = kick - dt.timedelta(seconds=PRELOCK_LEAD_SECONDS)
+        if pre <= now:
+            return now
+        if pre < target:
+            target = pre
+    return target
+
+
+def sleep_seconds(refresh_started, now, interval_s=INTERVAL_SECONDS, kickoffs=None):
+    """Seconds until the next refresh. 0 if that time is already past.
+
+    Without kickoffs this is the previous hourly rule: 60 minutes after the
+    previous refresh start. Pass kickoffs=[] to keep that hourly-only rule.
+    """
+    if kickoffs is None:
+        remain = interval_s - (_as_utc(now) - _as_utc(refresh_started)).total_seconds()
+        if remain <= 0:
+            return 0
+        return int(remain)
+    target = next_refresh_at(refresh_started, now, kickoffs, interval_s)
+    remain = (target - _as_utc(now)).total_seconds()
     if remain <= 0:
         return 0
     return int(remain)
 
 
-def sleep_crosses_budget(job_started, refresh_started, now, budget_s=BUDGET_SECONDS, interval_s=INTERVAL_SECONDS):
+def sleep_crosses_budget(job_started, refresh_started, now, budget_s=BUDGET_SECONDS,
+                         interval_s=INTERVAL_SECONDS, kickoffs=None):
     """True when sleeping until the next cadence point would reach the job budget.
 
     A job killed at the runner limit cannot dispatch its successor, so that
     sleep is skipped and the caller dispatches instead.
     """
-    remain = sleep_seconds(refresh_started, now, interval_s)
+    remain = sleep_seconds(refresh_started, now, interval_s, kickoffs)
     if remain <= 0:
         return False
-    wake = now + dt.timedelta(seconds=remain)
-    cap = job_started + dt.timedelta(seconds=budget_s)
+    wake = _as_utc(now) + dt.timedelta(seconds=remain)
+    cap = _as_utc(job_started) + dt.timedelta(seconds=budget_s)
     return wake >= cap
 
 
@@ -134,6 +267,185 @@ def _need(name):
     return _parse_when(raw)
 
 
+def _http_json(url, timeout=20):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "fantasy-home-gameday",
+        "Accept": "application/json",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def _parse_kickoff_value(raw):
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, (int, float)):
+        value = float(raw)
+        if value > 1e12:
+            value = value / 1000.0
+        return dt.datetime.fromtimestamp(value, dt.timezone.utc)
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return _parse_kickoff_value(int(text))
+    try:
+        return _parse_when(text)
+    except ValueError:
+        return None
+
+
+def kickoffs_from_sleeper_scores(rows):
+    out = []
+    for row in rows or []:
+        md = row.get("metadata") or {}
+        when = (_parse_kickoff_value(row.get("start_time"))
+                or _parse_kickoff_value(md.get("date_time")))
+        if when is not None:
+            out.append(when)
+    return out
+
+
+def kickoffs_from_espn_scoreboard(payload):
+    out = []
+    for event in (payload or {}).get("events") or []:
+        comp = (event.get("competitions") or [{}])[0]
+        when = _parse_kickoff_value(comp.get("startDate") or event.get("date"))
+        if when is not None:
+            out.append(when)
+    return out
+
+
+def _sleeper_week_kickoffs(season, week):
+    rows = _http_json("%s/scores/nfl/regular/%s/%s" % (SLEEPER, season, week))
+    if not isinstance(rows, list):
+        raise RuntimeError("Sleeper scores were not a list")
+    found = kickoffs_from_sleeper_scores(rows)
+    if not found:
+        raise RuntimeError("Sleeper scores had no kickoff times")
+    return found
+
+
+def _espn_week_kickoffs(season, week):
+    payload = _http_json(ESPN_SCOREBOARD % (week, season))
+    found = kickoffs_from_espn_scoreboard(payload)
+    if not found:
+        raise RuntimeError("ESPN scoreboard had no kickoff times")
+    return found
+
+
+def _season_and_weeks(now):
+    state = _http_json(SLEEPER + "/v1/state/nfl")
+    season = str(state.get("season") or _as_utc(now).astimezone(PT).year)
+    week = int(state.get("week") or 1)
+    weeks = [week]
+    if week < 18:
+        weeks.append(week + 1)
+    if week > 1:
+        weeks.append(week - 1)
+    return season, weeks
+
+
+def fetch_live_kickoffs(now):
+    """Sleeper scores first, then ESPN. Raises if both sources fail."""
+    season, weeks = _season_and_weeks(now)
+    sleeper = []
+    sleeper_error = None
+    for week in weeks:
+        try:
+            sleeper.extend(_sleeper_week_kickoffs(season, week))
+        except Exception as exc:  # noqa: BLE001 - try the next week, then ESPN
+            sleeper_error = exc
+    if sleeper:
+        return unique_kickoffs(sleeper), "sleeper"
+    espn = []
+    espn_error = None
+    for week in weeks:
+        try:
+            espn.extend(_espn_week_kickoffs(season, week))
+        except Exception as exc:  # noqa: BLE001
+            espn_error = exc
+    if espn:
+        return unique_kickoffs(espn), "espn"
+    raise RuntimeError("no live kickoffs (Sleeper: %s; ESPN: %s)" % (sleeper_error, espn_error))
+
+
+def _cache_path():
+    return os.environ.get("FH_KICKOFF_CACHE", "").strip() or os.path.join(
+        os.environ.get("RUNNER_TEMP") or "/tmp", "fh-kickoffs.json")
+
+
+def _read_cache(now):
+    path = _cache_path()
+    try:
+        with open(path) as fh:
+            blob = json.load(fh)
+        saved = _parse_when(blob["saved"])
+        if (_as_utc(now) - saved).total_seconds() > KICKOFF_CACHE_SECONDS:
+            return None
+        kicks = [_parse_when(x) for x in blob.get("kickoffs") or []]
+        return unique_kickoffs(kicks), blob.get("source") or "cache"
+    except Exception:  # noqa: BLE001 - cache is optional
+        return None
+
+
+def _write_cache(now, kickoffs, source):
+    path = _cache_path()
+    try:
+        with open(path, "w") as fh:
+            json.dump({
+                "saved": _as_utc(now).isoformat(),
+                "source": source,
+                "kickoffs": [_as_utc(k).isoformat() for k in kickoffs],
+            }, fh)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def parse_kickoff_env(raw):
+    raw = raw.strip()
+    if not raw:
+        return []
+    out = []
+    for part in raw.split(","):
+        part = part.strip()
+        if part:
+            out.append(_parse_when(part))
+    return unique_kickoffs(out)
+
+
+def load_kickoffs(now=None):
+    """Kickoffs for the pre-lock sleep. Never raises: falls back to the fixed slate."""
+    if now is None:
+        now = current_time()
+    if "FH_KICKOFFS" in os.environ:
+        return parse_kickoff_env(os.environ.get("FH_KICKOFFS", "")), "env"
+    mode = os.environ.get("FH_SCHEDULE", "").strip().lower()
+    if mode in ("fallback", "offline", "none"):
+        return fallback_kickoffs(now), "fallback"
+    memo_age = None
+    if _KICKOFF_MEMO["when"] is not None:
+        memo_age = (_as_utc(now) - _KICKOFF_MEMO["when"]).total_seconds()
+    if memo_age is not None and 0 <= memo_age <= KICKOFF_CACHE_SECONDS:
+        return _KICKOFF_MEMO["kickoffs"], _KICKOFF_MEMO["source"]
+    cached = _read_cache(now)
+    if cached is not None:
+        _KICKOFF_MEMO.update(when=_as_utc(now), kickoffs=cached[0], source=cached[1])
+        return cached
+    try:
+        kickoffs, source = fetch_live_kickoffs(now)
+    except Exception:  # noqa: BLE001 - the loop must still schedule
+        kickoffs, source = fallback_kickoffs(now), "fallback"
+    _write_cache(now, kickoffs, source)
+    _KICKOFF_MEMO.update(when=_as_utc(now), kickoffs=kickoffs, source=source)
+    return kickoffs, source
+
+
+def planned_kickoffs(now=None):
+    kickoffs, _source = load_kickoffs(now)
+    return kickoffs
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -149,12 +461,22 @@ def main(argv=None):
         sys.stdout.write("%s\n" % ("due" if due else "ok"))
         return 0 if due else 1
     if cmd == "sleep-seconds":
-        sys.stdout.write("%d\n" % sleep_seconds(_need("FH_REFRESH_START"), now))
+        kickoffs = planned_kickoffs(now)
+        sys.stdout.write("%d\n" % sleep_seconds(_need("FH_REFRESH_START"), now, kickoffs=kickoffs))
         return 0
     if cmd == "sleep-crosses-budget":
-        crosses = sleep_crosses_budget(_need("FH_JOB_START"), _need("FH_REFRESH_START"), now)
+        kickoffs = planned_kickoffs(now)
+        crosses = sleep_crosses_budget(
+            _need("FH_JOB_START"), _need("FH_REFRESH_START"), now, kickoffs=kickoffs)
         sys.stdout.write("%s\n" % ("yes" if crosses else "no"))
         return 0 if crosses else 1
+    if cmd == "kickoffs":
+        kickoffs, source = load_kickoffs(now)
+        sys.stdout.write("source %s\n" % source)
+        for kick in kickoffs:
+            local = kick.astimezone(PT)
+            sys.stdout.write("%s %s\n" % (local.strftime("%a %Y-%m-%d %H:%M %Z"), kick.isoformat()))
+        return 0
     sys.stderr.write("unknown command %s\n" % cmd)
     return 2
 

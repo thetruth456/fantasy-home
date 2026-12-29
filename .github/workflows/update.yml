@@ -1,8 +1,10 @@
 name: Update fantasy data
 
 # tools/update.py decides whether a run is worth a refresh:
-#   game window (Thu 5:00-9:00 PM, Sat 1:00 PM-Sun 11:30 PM, Mon 5:00-9:30 PM PT)
+#   game window (Thu 3:30-9:00 PM, Sat 1:00 PM-Sun 11:30 PM, Mon 3:30-9:30 PM PT)
 #                                                      -> every hour (reports and power/luck)
+# Previous Thursday/Monday window, for an easy revert: Thu 5:00-9:00 PM and
+# Mon 5:00-9:30 PM PT (see tools/gameday.py).
 #   any other run                                  -> refresh a file set when its newest
 #                                                     commit is missing, older than ~20 hours,
 #                                                     or not on today's Pacific date
@@ -54,6 +56,7 @@ on:
       - "podcast.js"
       - "power.js"
       - "playoffs.js"
+      - "fresh.js"
       - "!*-report.js"
       - "!*-data.js"
       - "!*-power-data.js"
