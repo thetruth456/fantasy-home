@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# After the first refresh: sleep until the earlier of 60 minutes after that
-# refresh started and ~15 minutes before the next known kickoff, refresh
-# again, repeat. Before the job reaches 5h30m, or before a sleep that would
-# run into that cap, dispatch a fresh run (handoff=true) and exit.
-# Outside the game window, exit. A killed runner cannot dispatch, so the
-# sleep is skipped when it would reach the cap.
+# Stay-alive refresh loop. During a game window: sleep until the earlier of
+# 60 minutes after the last refresh and ~15 minutes before the next kickoff,
+# then refresh. Between game days: do not exit; sleep until the next window
+# start or pre-lock wake. Sleeps are capped by the 5h30m job budget; when
+# that cap is reached, dispatch a fresh run (handoff=true) and exit.
+# A killed runner cannot dispatch, so a sleep never runs past the cap.
+#
+# Previous loop, for an easy revert: after each refresh, if
+# `python3 tools/gameday.py inside` failed, print
+# "Outside the game window; loop stopping." and exit 0. GitHub cron was
+# then the only restart, and a late or skipped cron missed the first lock
+# of the day. Restore those two `inside` checks and the matching exits.
 #
 # Previous cadence, for an easy revert: sleep until 60 minutes after the
 # previous refresh start, with no pre-lock wake. Restore sleep-seconds in
@@ -49,36 +55,49 @@ EOF
   exit 1
 }
 
+refresh_now() {
+  if ! timeout 40m bash tools/gameday_cycle.sh; then
+    echo "Refresh failed; will try again on the next cadence." >&2
+  fi
+}
+
 while true; do
   pull_latest
   if [ -f "$REFRESH_FILE" ]; then
     FH_REFRESH_START="$(cat "$REFRESH_FILE")"
+    export FH_REFRESH_START
   else
-    FH_REFRESH_START="$FH_JOB_START"
+    unset FH_REFRESH_START || true
   fi
-  export FH_REFRESH_START
 
-  if ! python3 tools/gameday.py inside; then
-    echo "Outside the game window; loop stopping."
-    exit 0
+  remain="$(python3 tools/gameday.py budget-remaining)"
+  if [ "$remain" -le 0 ]; then
+    handoff
   fi
-  if python3 tools/gameday.py sleep-crosses-budget; then
+  if python3 tools/gameday.py handoff-due && python3 tools/gameday.py refresh-due; then
+    # Not enough reserve left to refresh and still dispatch.
+    handoff
+  fi
+  if python3 tools/gameday.py refresh-due; then
+    refresh_now
+    FH_REFRESH_START="$(cat "$REFRESH_FILE")"
+    export FH_REFRESH_START
+  fi
+
+  remain="$(python3 tools/gameday.py budget-remaining)"
+  if [ "$remain" -le 0 ]; then
     handoff
   fi
   secs="$(python3 tools/gameday.py sleep-seconds)"
-  if [ "$secs" -gt 0 ]; then
-    echo "Sleeping ${secs}s until the next hourly or pre-lock refresh."
-    sleep "$secs"
-  fi
-  pull_latest
-  if ! python3 tools/gameday.py inside; then
-    echo "Outside the game window; loop stopping."
-    exit 0
-  fi
-  if python3 tools/gameday.py handoff-due; then
+  if [ "$secs" -gt "$remain" ]; then
+    echo "Sleeping ${remain}s until the job budget, then handing off."
+    if [ "$remain" -gt 0 ]; then
+      sleep "$remain"
+    fi
     handoff
   fi
-  if ! timeout 40m bash tools/gameday_cycle.sh; then
-    echo "Refresh failed; will try again on the next cadence." >&2
+  if [ "$secs" -gt 0 ]; then
+    echo "Sleeping ${secs}s until the next hourly, pre-lock, or game-day wake."
+    sleep "$secs"
   fi
 done

@@ -84,6 +84,20 @@ def _as_pt(when):
     return when.astimezone(PT)
 
 
+def kwargs_kickoffs(now_pt):
+    """Kickoffs for the stay-alive gate. Empty unless the cycle asked for them.
+
+    Tests call should_run without this env, so the hardcoded window stays the
+    only hourly path unless a test sets FH_KICKOFFS or FH_KICKOFF_GATE.
+    """
+    if os.environ.get("FH_KICKOFF_GATE", "").strip().lower() not in ("1", "true", "yes") \
+            and "FH_KICKOFFS" not in os.environ:
+        return []
+    now = now_pt.astimezone(dt.timezone.utc) if now_pt.tzinfo else now_pt.replace(tzinfo=PT).astimezone(dt.timezone.utc)
+    kicks, _source = gameday.load_kickoffs(now)
+    return kicks
+
+
 def should_run(now_pt, force, last_commit=None):
     """Whether this invocation should write.
 
@@ -118,6 +132,12 @@ def should_run(now_pt, force, last_commit=None):
         return True, "forced"
     if in_hourly_window(now_pt):
         return True, "inside the game-day hourly window"
+    # Stay-alive loop: a live kickoff can land on a day the hardcoded window
+    # does not cover. Previous gate, for an easy revert: skip this block and
+    # keep only in_hourly_window plus the staleness check below.
+    kickoffs = kwargs_kickoffs(now_pt)
+    if kickoffs and gameday.in_refresh_period(now_pt, kickoffs):
+        return True, "inside a kickoff refresh period"
     when = _as_pt(last_commit)
     if when is None:
         return True, "no commit on this file set yet"

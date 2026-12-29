@@ -1,13 +1,21 @@
 name: Game-day refresh loop
 
-# Self-sustaining hourly refresh during NFL game windows. GitHub's cron is not
-# the clock: on Dec 5-6 2026, update.yml's "17 * * * *" plus "47 14 * * *" and
-# "47 20 * * *" fired only twice in about 10 hours (07:31Z and 17:08Z).
-# This job refreshes, sleeps until the earlier of 60 minutes after that
-# refresh started and ~15 minutes before the next kickoff, and repeats.
-# Before ~5h30m of job runtime it dispatches a new run of itself and
-# exits. workflow_dispatch from GITHUB_TOKEN is allowed; pushes made with
-# GITHUB_TOKEN do not need to re-trigger this file. Outside the window it exits.
+# Self-sustaining refresh loop. GitHub's cron is not the clock: on Dec 5-6
+# 2026, update.yml's "17 * * * *" plus "47 14 * * *" and "47 20 * * *" fired
+# only twice in about 10 hours (07:31Z and 17:08Z). On Dec 24-28 2026 the
+# first afternoon report refreshes landed after kickoff: Thursday 5:27 PM PT
+# (lock 5:15), Saturday 3:43 PM PT (lock 1:30), Monday 5:54 PM PT (lock 5:15).
+#
+# This job refreshes when a game window or a known kickoff says so, sleeps
+# until the next hourly, pre-lock, or game-day wake, and repeats. Between
+# game days it does not exit: it sleeps in chunks that fit the 5h30m budget
+# and dispatches a successor. workflow_dispatch from GITHUB_TOKEN is allowed;
+# pushes made with GITHUB_TOKEN do not need to re-trigger this file.
+#
+# Previous loop, kept in comments so it can be reverted: outside the window
+# the job exited, and GitHub cron was the only restart. Saturday still opened
+# at 1:00 PM PT. Restore the `inside` checks in tools/gameday_gate.sh,
+# tools/gameday_kickstart.sh, and tools/gameday_loop.sh.
 #
 # Previous hourly behavior, kept as the backup in update.yml and in
 # tools/gameday.py legacy_weekend_window, so it can be reverted:
@@ -27,8 +35,9 @@ name: Game-day refresh loop
 #
 # Inside the window the loop still refreshes hourly, and it also wakes so a
 # refresh starts about 15 minutes before each known kickoff. Kickoff times
-# come from Sleeper scores, then ESPN, then a fixed fallback slate. GitHub
-# cron is not the pre-lock clock.
+# come from Sleeper scores, then ESPN, then a fixed fallback slate. A kickoff
+# on another day still gets that pre-lock refresh. GitHub cron is not the
+# pre-lock clock.
 #
 # Previous Thursday/Monday windows, for an easy revert: Thursday 5:00 PM -
 # 9:00 PM and Monday 5:00 PM - 9:30 PM, hourly sleeps only. Restore
@@ -41,6 +50,10 @@ name: Game-day refresh loop
 # fantasy-rankings-refresh group, so the manual Refresh buttons are not stuck
 # behind a multi-hour job. Concurrent pushes retry with pull --rebase and
 # never force-push.
+#
+# After this file lands on main, the push trigger starts the loop even if no
+# loop is running. If that push run is skipped, use Run workflow on this
+# file or wait for the hourly backup cron.
 on:
   push:
     branches: [main]
@@ -81,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start the loop only inside the window, and only if one is not already running
+      - name: Start the stay-alive loop if one is not already running
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
@@ -132,14 +145,21 @@ jobs:
           HANDOFF: ${{ github.event_name == 'workflow_dispatch' && (inputs.handoff == true || inputs.handoff == 'true') && 'true' || 'false' }}
         run: bash tools/gameday_race.sh
 
-      - name: Hourly refresh
+      - name: Refresh when a window or kickoff is due
         id: refresh
         if: steps.race.outputs.skip != 'true'
         env:
           # Never printed. The game-day window is the gate, so this is not forced:
           # unchanged weekly reports are not rewritten just to bump timestamps.
           FH_REPORT_PASSWORD: ${{ secrets.FH_REPORT_PASSWORD }}
-        run: timeout 40m bash tools/gameday_cycle.sh
+          FH_JOB_START_FILE: ${{ runner.temp }}/gameday-job-start
+        run: |
+          export FH_JOB_START="$(cat "$RUNNER_TEMP/gameday-job-start")"
+          if python3 tools/gameday.py refresh-due; then
+            timeout 40m bash tools/gameday_cycle.sh
+          else
+            echo "No refresh due; the loop will sleep until the next wake."
+          fi
 
       - name: Keep refreshing through the game window
         if: steps.race.outputs.skip != 'true' && (success() || failure())
