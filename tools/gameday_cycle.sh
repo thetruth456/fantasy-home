@@ -20,6 +20,13 @@ if [ "$(git rev-parse --abbrev-ref HEAD)" != "$branch" ]; then
 fi
 git config user.name "fantasy-data-bot"
 git config user.email "fantasy-data-bot@users.noreply.github.com"
+# A loop that was already running when main changed still has the old
+# checkout until it pulls. Refreshing tools here lets the next sleep use
+# the new pre-lock schedule without starting a second loop.
+if ! git pull --rebase -X theirs origin "$branch"; then
+  echo "Could not pull latest scripts before refresh; continuing." >&2
+  git rebase --abort >/dev/null 2>&1 || true
+fi
 
 PUSHED=0
 

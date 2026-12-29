@@ -1733,21 +1733,28 @@ class GameDayWindow(unittest.TestCase):
         self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 22, 21, 30)))
         self.assertTrue(gameday.in_gameday_window(_pt(2026, 11, 22, 23, 30)))
         self.assertFalse(gameday.in_gameday_window(_pt(2026, 11, 22, 23, 31)))
-        # Thursday 5:00 PM-9:00 PM. Dec 3 2026 is the Thursday before Dec 6.
-        thu = _pt(2026, 12, 3, 17, 0)
+        # Thursday 3:30 PM-9:00 PM. Dec 3 2026 is the Thursday before Dec 6.
+        # Previous start, kept in comments for a revert: 5:00 PM.
+        thu = _pt(2026, 12, 3, 15, 30)
         self.assertEqual(thu.weekday(), 3)
         self.assertEqual(thu.tzname(), "PST")
-        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 3, 16, 59)))
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 3, 15, 29)))
         self.assertTrue(gameday.in_gameday_window(thu))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 12, 3, 17, 0)))
         self.assertTrue(gameday.in_gameday_window(_pt(2026, 12, 3, 21, 0)))
         self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 3, 21, 1)))
-        # Monday 5:00 PM-9:30 PM.
-        mon = _pt(2026, 12, 7, 17, 0)
+        self.assertFalse(gameday.legacy_night_window(_pt(2026, 12, 3, 16, 59)))
+        self.assertTrue(gameday.legacy_night_window(_pt(2026, 12, 3, 17, 0)))
+        # Monday 3:30 PM-9:30 PM. Previous start: 5:00 PM.
+        mon = _pt(2026, 12, 7, 15, 30)
         self.assertEqual(mon.weekday(), 0)
-        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 7, 16, 59)))
+        self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 7, 15, 29)))
         self.assertTrue(gameday.in_gameday_window(mon))
+        self.assertTrue(gameday.in_gameday_window(_pt(2026, 12, 7, 17, 0)))
         self.assertTrue(gameday.in_gameday_window(_pt(2026, 12, 7, 21, 30)))
         self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 7, 21, 31)))
+        self.assertFalse(gameday.legacy_night_window(_pt(2026, 12, 7, 16, 59)))
+        self.assertTrue(gameday.legacy_night_window(_pt(2026, 12, 7, 17, 0)))
         # Wednesday is outside.
         self.assertEqual(_pt(2026, 12, 2, 18, 0).weekday(), 2)
         self.assertFalse(gameday.in_gameday_window(_pt(2026, 12, 2, 18, 0)))
@@ -1765,13 +1772,13 @@ class GameDayWindow(unittest.TestCase):
         day = dt.date(2026, 7, 1)
         while day.weekday() != 3:
             day += dt.timedelta(days=1)
-        kick = dt.datetime(day.year, day.month, day.day, 17, 0, tzinfo=gameday.PT)
+        kick = dt.datetime(day.year, day.month, day.day, 15, 30, tzinfo=gameday.PT)
         self.assertEqual(kick.tzname(), "PDT")
         self.assertTrue(gameday.in_gameday_window(kick))
         self.assertFalse(gameday.in_gameday_window(kick - dt.timedelta(minutes=1)))
-        # 5:00 PM PDT is midnight UTC the next day. The window follows the PT clock.
+        # 3:30 PM PDT is 22:30 UTC the same day. The window follows the PT clock.
         as_utc = kick.astimezone(dt.timezone.utc)
-        self.assertEqual(as_utc.hour, 0)
+        self.assertEqual(as_utc.hour, 22)
         self.assertTrue(gameday.in_gameday_window(as_utc.astimezone(gameday.PT)))
 
     def test_should_run_uses_the_extended_window(self):
@@ -1780,8 +1787,9 @@ class GameDayWindow(unittest.TestCase):
         ok, why = update.should_run(thu, False, recent)
         self.assertTrue(ok)
         self.assertEqual(why, "inside the game-day hourly window")
-        early = _pt(2026, 12, 3, 16, 0)
+        early = _pt(2026, 12, 3, 15, 0)
         self.assertFalse(update.should_run(early, False, early - dt.timedelta(hours=1))[0])
+        self.assertTrue(update.should_run(_pt(2026, 12, 3, 16, 0), False, thu - dt.timedelta(hours=1))[0])
         ok, why = update.should_run(early, True, recent)
         self.assertTrue(ok)
         self.assertEqual(why, "forced")
@@ -1796,6 +1804,7 @@ class GameDayWindow(unittest.TestCase):
         self.assertTrue(gameday.handoff_due(job, job + dt.timedelta(hours=5, minutes=30)))
         refresh = job + dt.timedelta(minutes=0)
         self.assertEqual(gameday.sleep_seconds(refresh, job + dt.timedelta(minutes=10)), 50 * 60)
+        self.assertEqual(gameday.sleep_seconds(refresh, job + dt.timedelta(minutes=10), kickoffs=[]), 50 * 60)
         self.assertEqual(gameday.sleep_seconds(refresh, job + dt.timedelta(minutes=60)), 0)
         self.assertEqual(gameday.sleep_seconds(refresh, job + dt.timedelta(minutes=75)), 0)
         # A refresh that started at 4:00 can sleep until 5:00, which is still under 5:30.
@@ -1830,7 +1839,7 @@ class GameDayWindow(unittest.TestCase):
         self.assertIn("due", due.stdout)
         not_due = run(["handoff-due"], FH_NOW="2026-12-06T22:00:00Z", FH_JOB_START=job)
         self.assertEqual(not_due.returncode, 1, not_due.stderr)
-        slept = run(["sleep-seconds"], FH_NOW="2026-12-06T18:10:00Z", FH_REFRESH_START=job)
+        slept = run(["sleep-seconds"], FH_NOW="2026-12-06T18:10:00Z", FH_REFRESH_START=job, FH_KICKOFFS="")
         self.assertEqual(slept.returncode, 0, slept.stderr)
         self.assertEqual(slept.stdout.strip(), "3000")
         missing = run(["handoff-due"], FH_NOW="2026-12-06T18:10:00Z")
@@ -1890,6 +1899,10 @@ class GameDayWindow(unittest.TestCase):
         self.assertIn("bash tools/gameday_cycle.sh", workflow)
         self.assertIn("bash tools/gameday_loop.sh", workflow)
         self.assertIn("handoff", workflow)
+        self.assertIn("tools/gameday.py", workflow)
+        loop = (ROOT / "tools" / "gameday_loop.sh").read_text()
+        self.assertIn("git pull --rebase -X theirs", loop)
+        self.assertIn("pre-lock", loop)
         update_yml = (ROOT / ".github/workflows/update.yml").read_text()
         self.assertIn("bash tools/gameday_kickstart.sh", update_yml)
         self.assertIn("github.event_name == 'schedule'", update_yml)
@@ -1905,6 +1918,137 @@ class GameDayWindow(unittest.TestCase):
         rankings = (ROOT / ".github/workflows/rankings.yml").read_text()
         self.assertIn("workflow_dispatch:", rankings)
         self.assertNotIn("gameday", rankings)
+
+    def test_prelock_refresh_lands_before_thursday_sunday_monday_kickoffs(self):
+        # Fake clocks, no network. Kickoffs are the published Week 17 slate.
+        thu_kick = dt.datetime(2026, 12, 31, 17, 15, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+        sun_kicks = [
+            dt.datetime(2027, 1, 3, 10, 0, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+            dt.datetime(2027, 1, 3, 13, 5, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+            dt.datetime(2027, 1, 3, 13, 25, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+            dt.datetime(2027, 1, 3, 17, 20, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+        ]
+        sat_kicks = [
+            dt.datetime(2027, 1, 2, 13, 30, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+            dt.datetime(2027, 1, 2, 17, 0, tzinfo=gameday.PT).astimezone(dt.timezone.utc),
+        ]
+        mon_kick = dt.datetime(2027, 1, 4, 17, 15, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+
+        def pt(y, m, d, h, mi):
+            return dt.datetime(y, m, d, h, mi, tzinfo=gameday.PT).astimezone(dt.timezone.utc)
+
+        # Thursday: loop already refreshed at 4:09 PM; next hourly would be 5:09,
+        # after the 5:15 lock. Pre-lock wake is 5:00 PM (15 minutes before).
+        refresh = pt(2026, 12, 31, 16, 9)
+        now = pt(2026, 12, 31, 16, 20)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=[thu_kick])
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "17:00")
+        self.assertTrue(gameday.in_gameday_window(pt(2026, 12, 31, 15, 30).astimezone(gameday.PT)))
+        self.assertTrue(gameday.kickoff_covered(pt(2026, 12, 31, 17, 0), thu_kick))
+        self.assertFalse(gameday.kickoff_covered(refresh, thu_kick))
+
+        # After the 5:00 PM refresh, the 5:15 lock is covered; next sleep is hourly.
+        refresh = pt(2026, 12, 31, 17, 0)
+        now = pt(2026, 12, 31, 17, 5)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=[thu_kick])
+        self.assertEqual(slept, 55 * 60)
+
+        # Sunday Jan 3: 9:09 AM refresh would otherwise wait until 10:09, after lock.
+        refresh = pt(2027, 1, 3, 9, 9)
+        now = pt(2027, 1, 3, 9, 20)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=sun_kicks)
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "09:45")
+
+        # 1:05 and 1:25 are separate locks: 12:50 PM then 1:10 PM.
+        refresh = pt(2027, 1, 3, 9, 45)
+        now = pt(2027, 1, 3, 9, 50)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=sun_kicks)
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "10:45")
+        refresh = pt(2027, 1, 3, 12, 9)
+        now = pt(2027, 1, 3, 12, 20)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=sun_kicks)
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "12:50")
+        refresh = pt(2027, 1, 3, 12, 50)
+        now = pt(2027, 1, 3, 12, 55)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=sun_kicks)
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "13:10")
+        refresh = pt(2027, 1, 3, 16, 9)
+        now = pt(2027, 1, 3, 16, 20)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=sun_kicks)
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "17:05")
+
+        # Saturday games and Monday night use the same 15-minute lead.
+        refresh = pt(2027, 1, 2, 13, 9)
+        now = pt(2027, 1, 2, 13, 12)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=sat_kicks)
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "13:15")
+        refresh = pt(2027, 1, 4, 16, 9)
+        now = pt(2027, 1, 4, 16, 20)
+        slept = gameday.sleep_seconds(refresh, now, kickoffs=[mon_kick])
+        wake = now + dt.timedelta(seconds=slept)
+        self.assertEqual(wake.astimezone(gameday.PT).strftime("%H:%M"), "17:00")
+        self.assertTrue(gameday.in_gameday_window(_pt(2027, 1, 4, 15, 30)))
+
+        # Fallback slate matches those same PT kickoffs when the feed is down.
+        fallback = gameday.fallback_kickoffs(pt(2027, 1, 3, 9, 0))
+        local = {k.astimezone(gameday.PT).strftime("%a %H:%M") for k in fallback}
+        for stamp in ("Sat 13:30", "Sat 17:00", "Sun 10:00", "Sun 13:05", "Sun 13:25", "Sun 17:20", "Mon 17:15"):
+            self.assertIn(stamp, local)
+
+        # Sleeper and ESPN parsers read the live field names without the network.
+        sleeper_rows = [{"start_time": 1798766100000, "metadata": {"date_time": "2027-01-01T01:15:00+00:00"}}]
+        parsed = gameday.kickoffs_from_sleeper_scores(sleeper_rows)
+        self.assertEqual(parsed[0].astimezone(gameday.PT).strftime("%Y-%m-%d %H:%M"), "2026-12-31 17:15")
+        espn = {"events": [{"date": "2027-01-03T18:00Z", "competitions": [{"startDate": "2027-01-03T18:00Z"}]}]}
+        parsed = gameday.kickoffs_from_espn_scoreboard(espn)
+        self.assertEqual(parsed[0].astimezone(gameday.PT).strftime("%H:%M"), "10:00")
+
+        # CLI uses FH_KICKOFFS and does not need the network.
+        env_kicks = thu_kick.isoformat()
+        slept = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "gameday.py"), "sleep-seconds"],
+            cwd=str(ROOT),
+            env={**os.environ, "FH_NOW": pt(2026, 12, 31, 16, 20).isoformat(),
+                 "FH_REFRESH_START": pt(2026, 12, 31, 16, 9).isoformat(),
+                 "FH_KICKOFFS": env_kicks, "FH_REPORT_PASSWORD": ""},
+            capture_output=True, text=True)
+        self.assertEqual(slept.returncode, 0, slept.stderr)
+        self.assertEqual(int(slept.stdout.strip()), 40 * 60)
+        self.assertNotIn("FH_REPORT_PASSWORD", slept.stdout)
+
+    def test_pages_cache_bust_data_scripts_and_keep_order(self):
+        fresh = (ROOT / "fresh.js").read_text()
+        self.assertIn("document.write", fresh)
+        self.assertIn("FH_FRESH_FILES", fresh)
+        self.assertIn("?v=", fresh)
+        pages = {
+            "index.html": ["best-league-report.js", "zbt-report.js", "oopsilons-report.js", "spacex-report.js",
+                           "best-power-data.js", "spacex-playoff-data.js"],
+            "best-league.html": ["best-league-report.js", "best-podcast-data.js", "best-power-data.js", "best-playoff-data.js"],
+            "zbt.html": ["zbt-report.js", "zbt-podcast-data.js", "zbt-power-data.js", "zbt-playoff-data.js"],
+            "oopsilons.html": ["oopsilons-report.js", "oops-podcast-data.js", "oops-power-data.js", "oops-playoff-data.js"],
+            "spacex-ff.html": ["spacex-report.js", "spacex-podcast-data.js", "spacex-power-data.js", "spacex-playoff-data.js"],
+        }
+        for fn, needed in pages.items():
+            text = (ROOT / fn).read_text()
+            self.assertLess(text.find('src="refresh.js"'), text.find("FH_FRESH_FILES"))
+            self.assertLess(text.find("FH_FRESH_FILES"), text.find('src="fresh.js"'))
+            self.assertLess(text.find('src="fresh.js"'), text.find('src="podcast.js"'))
+            self.assertLess(text.find('src="podcast.js"'), text.find('src="power.js"'))
+            self.assertLess(text.find('src="power.js"'), text.find('src="playoffs.js"'))
+            for name in needed:
+                self.assertIn('"%s"' % name, text)
+        # Encrypted reports are still ciphertext files; cache-busting does not unwrap them.
+        report = (ROOT / "best-league-report.js").read_text()
+        self.assertIn("window.LOCKED", report)
+        self.assertNotIn("STARTERS", report)
 
 
 class RankingsRefresh(unittest.TestCase):
@@ -2086,6 +2230,12 @@ class RankingsRefresh(unittest.TestCase):
             self.assertLess(text.find('src="playoffs.js"'), text.find('src="refresh-rank.js"'))
             self.assertLess(text.find('data-v="power"'), text.find('data-v="podcast"'))
             self.assertLess(text.find('data-v="podcast"'), text.find('data-v="report"'))
+            self.assertIn('src="fresh.js"', text)
+            self.assertIn("FH_FRESH_FILES", text)
+            self.assertLess(text.find('src="fresh.js"'), text.find('src="podcast.js"'))
+            self.assertLess(text.find('src="lock.js"'), text.find('src="fresh.js"'))
+            self.assertNotIn('-report.js"></script>', text)
+            self.assertNotIn('-data.js"></script>', text)
 
     def test_rank_refresh_script(self):
         r = subprocess.run(["node", str(ROOT / "tools" / "test_rank_refresh.js")], cwd=str(ROOT), capture_output=True, text=True)

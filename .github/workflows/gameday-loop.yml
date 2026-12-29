@@ -3,8 +3,9 @@ name: Game-day refresh loop
 # Self-sustaining hourly refresh during NFL game windows. GitHub's cron is not
 # the clock: on Dec 5-6 2026, update.yml's "17 * * * *" plus "47 14 * * *" and
 # "47 20 * * *" fired only twice in about 10 hours (07:31Z and 17:08Z).
-# This job refreshes, sleeps until 60 minutes after that refresh started, and
-# repeats. Before ~5h30m of job runtime it dispatches a new run of itself and
+# This job refreshes, sleeps until the earlier of 60 minutes after that
+# refresh started and ~15 minutes before the next kickoff, and repeats.
+# Before ~5h30m of job runtime it dispatches a new run of itself and
 # exits. workflow_dispatch from GITHUB_TOKEN is allowed; pushes made with
 # GITHUB_TOKEN do not need to re-trigger this file. Outside the window it exits.
 #
@@ -16,11 +17,22 @@ name: Game-day refresh loop
 #   Sunday after 10:59 AM, and Monday night were not hourly.
 #
 # Window (America/Los_Angeles), inclusive to the minute:
-#   Thursday 5:00 PM - 9:00 PM          TNF
+#   Thursday 3:30 PM - 9:00 PM          TNF (early start so the loop is
+#                                       already running before ~5:15 PM lock)
 #   Saturday 1:00 PM - Sunday 11:30 PM  Saturday games, Sunday slate, SNF
 #                                       (SNF ends around 9:30 PM; 11:30 PM
 #                                       covers a long game)
-#   Monday 5:00 PM - 9:30 PM            MNF
+#   Monday 3:30 PM - 9:30 PM            MNF (early start so the loop is
+#                                       already running before ~5:15 PM lock)
+#
+# Inside the window the loop still refreshes hourly, and it also wakes so a
+# refresh starts about 15 minutes before each known kickoff. Kickoff times
+# come from Sleeper scores, then ESPN, then a fixed fallback slate. GitHub
+# cron is not the pre-lock clock.
+#
+# Previous Thursday/Monday windows, for an easy revert: Thursday 5:00 PM -
+# 9:00 PM and Monday 5:00 PM - 9:30 PM, hourly sleeps only. Restore
+# THU_START and MON_START to 17 * 60 in tools/gameday.py.
 #
 # One loop job at a time: concurrency group gameday-loop, cancel-in-progress
 # false. The gate uses a separate short group so a kickstart can see that a
@@ -34,6 +46,13 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/gameday-loop.yml"
+      - "tools/gameday.py"
+      - "tools/gameday_loop.sh"
+      - "tools/gameday_cycle.sh"
+      - "tools/gameday_gate.sh"
+      - "tools/gameday_race.sh"
+      - "tools/gameday_kickstart.sh"
+      - "tools/gameday_active.sh"
   schedule:
     - cron: "17 * * * *"
     - cron: "47 14 * * *"

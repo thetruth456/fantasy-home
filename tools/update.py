@@ -6,8 +6,9 @@ whether that run rewrites the weekly reports. The same clock, with its own
 staleness check, is reported to the workflow as GITHUB_OUTPUT keys
 `reports` and `rankings` so the workflow can regenerate power rankings and luck.
 
-Inside the game-day window (Thursday 5:00-9:00 PM, Saturday 1:00 PM through
-Sunday 11:30 PM, Monday 5:00-9:30 PM, Pacific) a run always refreshes.
+Inside the game-day window (Thursday 3:30-9:00 PM, Saturday 1:00 PM through
+Sunday 11:30 PM, Monday 3:30-9:30 PM, Pacific) a run always refreshes.
+Previous Thursday/Monday start, for an easy revert: 5:00 PM PT.
 Outside it, a file set refreshes when its newest commit is missing, older
 than about 20 hours, or not on today's Pacific date. The hour of the run is
 not part of that outside-window decision. The previous hourly window was
@@ -65,9 +66,10 @@ STALE_AFTER = dt.timedelta(hours=20)
 def in_hourly_window(now_pt):
     """Game-day hourly window. See gameday.in_gameday_window.
 
-    Thursday 5:00 PM-9:00 PM PT, Saturday 1:00 PM through Sunday 11:30 PM PT,
-    Monday 5:00 PM-9:30 PM PT. Previous window, for an easy revert (Saturday
-    1:00 PM PT through Sunday 10:59 AM PT only):
+    Thursday 3:30 PM-9:00 PM PT, Saturday 1:00 PM through Sunday 11:30 PM PT,
+    Monday 3:30 PM-9:30 PM PT. Previous Thursday/Monday start, for an easy
+    revert: 5:00 PM PT. Older window, Saturday 1:00 PM PT through Sunday
+    10:59 AM PT only:
 
         return gameday.legacy_weekend_window(now_pt)
     """
@@ -85,16 +87,17 @@ def _as_pt(when):
 def should_run(now_pt, force, last_commit=None):
     """Whether this invocation should write.
 
-    The game-day window stays hourly: Thursday 5:00 PM-9:00 PM PT, Saturday
-    1:00 PM through Sunday 11:30 PM PT, and Monday 5:00 PM-9:30 PM PT. Outside
+    The game-day window stays hourly: Thursday 3:30 PM-9:00 PM PT, Saturday
+    1:00 PM through Sunday 11:30 PM PT, and Monday 3:30 PM-9:30 PM PT. Outside
     that window, refresh when the newest commit touching this file set is
     missing, older than about 20 hours, or not on today's Pacific date. The
     hour of the run is not a gate. GitHub's cron often lands around 3 AM PT;
     the old rule that waited for the first run at or after 9 AM never fired
     on those days, so weekday reports stayed stale.
 
-    Saturday morning, Sunday after 11:30 PM, and Monday outside 5:00-9:30 PM
+    Saturday morning, Sunday after 11:30 PM, and Monday outside 3:30-9:30 PM
     stay outside the hourly window, so they use this same staleness check.
+    Previous Monday/Thursday start, for an easy revert: 5:00 PM PT.
     FORCE skips both checks. last_commit is ignored inside the hourly window.
 
     Previous hourly window, for an easy revert: Saturday 1:00 PM PT through
